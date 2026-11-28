@@ -221,6 +221,7 @@ import com.facevideo.app.model.MESSAGE_REACTION_OPTIONS
 import com.facevideo.app.model.MessageReactionCount
 import com.facevideo.app.model.MessageReactionEntry
 import com.facevideo.app.model.summarizeMessageReactions
+import com.facevideo.app.model.applyOptimisticMessageReaction
 import com.facevideo.app.model.StoryReactionSummary
 import com.facevideo.app.model.nextStoryReaction
 import com.facevideo.app.model.formatLastSeenAt
@@ -240,10 +241,18 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.presenceDataFlow
 import io.github.jan.supabase.realtime.track
 import io.github.jan.supabase.realtime.realtime
+
+private data class PendingMessageReaction(
+    val reaction: String?,
+    val operationId: Long,
+    val awaitingServerEcho: Boolean
+)
 
 private const val ARTURCHAT_THEME_PREFERENCES = "arturchat_appearance"
 private const val ARTURCHAT_THEME_DARK_KEY = "black_theme_enabled"
@@ -3512,7 +3521,13 @@ private fun LiveChatScreen(
     LaunchedEffect(cache, userId, chat.id, messageReactionRows) {
         withContext(Dispatchers.IO) { cache.saveMessageReactions(userId, chat.id, messageReactionRows) }
     }
-    val reactionSummaries = remember(messageReactionRows, userId) {
+    var optimisticMessageReactions by remember(chat.id, userId) {
+        mutableStateOf<Map<String, PendingMessageReaction>>(emptyMap())
+    }
+    var nextReactionOperationId by remember(chat.id, userId) { mutableStateOf(0L) }
+    val reactionWriteLocks = remember(chat.id) { mutableMapOf<String, Mutex>() }
+
+    val serverReactionSummaries = remember(messageReactionRows, userId) {
         summarizeMessageReactions(
             messageReactionRows.map { row ->
                 MessageReactionEntry(
@@ -3523,6 +3538,35 @@ private fun LiveChatScreen(
             },
             currentUserId = userId
         )
+    }
+    val reactionSummaries = remember(serverReactionSummaries, optimisticMessageReactions) {
+        if (optimisticMessageReactions.isEmpty()) {
+            serverReactionSummaries
+        } else {
+            serverReactionSummaries.toMutableMap().apply {
+                optimisticMessageReactions.forEach { (messageId, pending) ->
+                    this[messageId] = applyOptimisticMessageReaction(
+                        existing = this[messageId].orEmpty(),
+                        nextReaction = pending.reaction
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(messageReactionRows, optimisticMessageReactions, userId) {
+        val acknowledgedMessageIds = optimisticMessageReactions
+            .filter { (messageId, pending) ->
+                if (!pending.awaitingServerEcho) return@filter false
+                val serverReaction = messageReactionRows
+                    .firstOrNull { it.messageId == messageId && it.userId == userId }
+                    ?.reaction
+                serverReaction == pending.reaction
+            }
+            .keys
+        if (acknowledgedMessageIds.isNotEmpty()) {
+            optimisticMessageReactions = optimisticMessageReactions - acknowledgedMessageIds
+        }
     }
     var hiddenMessageIds by remember(chat.id, activeTopicId) { mutableStateOf<Set<String>>(emptySet()) }
     // Keep the entire group's message cache intact while rendering only the selected topic.
@@ -4460,11 +4504,43 @@ private fun LiveChatScreen(
                         attachmentRepository = repository,
                         reactions = if (message.deletedAt == null) reactionSummaries[message.id].orEmpty() else emptyList(),
                         onReaction = if (message.deletedAt == null) ({ reaction ->
+                            val operationId = nextReactionOperationId + 1L
+                            nextReactionOperationId = operationId
+                            optimisticMessageReactions = optimisticMessageReactions + (
+                                message.id to PendingMessageReaction(
+                                    reaction = reaction,
+                                    operationId = operationId,
+                                    awaitingServerEcho = false
+                                )
+                            )
+                            val writeLock = reactionWriteLocks.getOrPut(message.id) { Mutex() }
+
                             scope.launch {
-                                runCatching {
-                                    repository.setMessageReaction(message.id, chat.id, reaction)
-                                }.onFailure {
-                                    errorMessage = it.message ?: "Не удалось поставить реакцию."
+                                try {
+                                    val isActiveOnServer = writeLock.withLock {
+                                        repository.setMessageReaction(message.id, chat.id, reaction)
+                                    }
+                                    if (optimisticMessageReactions[message.id]?.operationId == operationId) {
+                                        optimisticMessageReactions = optimisticMessageReactions + (
+                                            message.id to PendingMessageReaction(
+                                                reaction = if (isActiveOnServer) reaction else null,
+                                                operationId = operationId,
+                                                awaitingServerEcho = true
+                                            )
+                                        )
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    if (optimisticMessageReactions[message.id]?.operationId == operationId) {
+                                        optimisticMessageReactions = optimisticMessageReactions - message.id
+                                    }
+                                    errorMessage = error.message ?: "Не удалось сохранить реакцию."
+                                    android.util.Log.w(
+                                        "ArturChatReactions",
+                                        "Could not save reaction for message ${message.id}",
+                                        error
+                                    )
                                 }
                             }
                         }) else null,
@@ -7081,47 +7157,26 @@ private fun MessageBubble(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             reactions.forEach { reaction ->
-                                Surface(
+                                Box(
                                     modifier = Modifier
-                                        .padding(end = 3.dp)
-                                        .size(23.dp)
-                                        .clickable(enabled = onReaction != null) {
+                                        .padding(end = 4.dp)
+                                        .size(22.dp)
+                                        .clickable(
+                                            enabled = onReaction != null,
+                                            interactionSource = null,
+                                            indication = null
+                                        ) {
                                             onReaction?.invoke(
                                                 if (reaction.selectedByMe) null else reaction.reaction
                                             )
                                         },
-                                    shape = CircleShape,
-                                    color = when {
-                                        appOrangeChocolateTheme.value && reaction.selectedByMe -> Color(0xFF633516)
-                                        appOrangeChocolateTheme.value -> Color(0xFF3B2114)
-                                        appDarkTheme.value && reaction.selectedByMe -> Color(0xFF34496A)
-                                        appDarkTheme.value -> Color(0xFF273447)
-                                        reaction.selectedByMe -> Color(0xFFDCE4FF)
-                                        else -> Color(0xFFF2F4FA)
-                                    },
-                                    border = BorderStroke(
-                                        0.7.dp,
-                                        when {
-                                            appOrangeChocolateTheme.value && reaction.selectedByMe -> Color(0xFFB36B2E)
-                                            appOrangeChocolateTheme.value -> Color(0xFF674129)
-                                            appDarkTheme.value && reaction.selectedByMe -> Color(0xFF627CA9)
-                                            appDarkTheme.value -> Color(0xFF3B4A5F)
-                                            reaction.selectedByMe -> Color(0xFF8EA2E8)
-                                            else -> Color(0xFFE2E7F1)
-                                        }
-                                    ),
-                                    shadowElevation = 0.dp
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            reaction.reaction,
-                                            fontSize = 12.sp,
-                                            lineHeight = 12.sp
-                                        )
-                                    }
+                                    Text(
+                                        reaction.reaction,
+                                        fontSize = if (reaction.selectedByMe) 14.sp else 13.sp,
+                                        lineHeight = 14.sp
+                                    )
                                 }
                             }
                         }

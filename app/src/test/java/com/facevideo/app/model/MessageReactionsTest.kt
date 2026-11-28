@@ -39,3 +39,45 @@ class MessageReactionsTest {
         assertEquals(1, summary["message-2"]?.single()?.count)
     }
 }
+
+    @Test
+    fun optimisticReactionAddsTheCurrentUsersEmojiImmediately() {
+        val updated = applyOptimisticMessageReaction(emptyList(), "❤️")
+        assertEquals(listOf(MessageReactionCount("❤️", 1, true)), updated)
+    }
+
+    @Test
+    fun optimisticReactionRemovalDecrementsOnlyTheSelectedEmoji() {
+        val updated = applyOptimisticMessageReaction(
+            listOf(
+                MessageReactionCount("❤️", 2, true),
+                MessageReactionCount("🔥", 1, false)
+            ),
+            nextReaction = null
+        )
+        assertEquals(
+            listOf(MessageReactionCount("❤️", 1, false), MessageReactionCount("🔥", 1, false)),
+            updated
+        )
+    }
+
+    @Test
+    fun optimisticReactionChangeMovesOnlyTheCurrentUsersCount() {
+        val updated = applyOptimisticMessageReaction(
+            listOf(
+                MessageReactionCount("❤️", 2, true),
+                MessageReactionCount("🔥", 1, false)
+            ),
+            nextReaction = "🔥"
+        )
+        assertEquals(
+            listOf(MessageReactionCount("❤️", 1, false), MessageReactionCount("🔥", 2, true)),
+            updated
+        )
+    }
+
+    @Test
+    fun optimisticReactionDoesNotChangeAnAlreadySelectedEmoji() {
+        val existing = listOf(MessageReactionCount("❤️", 2, true))
+        assertEquals(existing, applyOptimisticMessageReaction(existing, "❤️"))
+    }
