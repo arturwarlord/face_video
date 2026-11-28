@@ -38,7 +38,6 @@ class MessageReactionsTest {
         assertEquals(null, summary["message-1"])
         assertEquals(1, summary["message-2"]?.single()?.count)
     }
-}
 
     @Test
     fun optimisticReactionAddsTheCurrentUsersEmojiImmediately() {
@@ -81,3 +80,4 @@ class MessageReactionsTest {
         val existing = listOf(MessageReactionCount("❤️", 2, true))
         assertEquals(existing, applyOptimisticMessageReaction(existing, "❤️"))
     }
+}
