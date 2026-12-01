@@ -156,7 +156,9 @@ class AppNotificationManager(context: Context) {
         if (!isCall && !isRelease) {
             builder.setGroup(MESSAGE_NOTIFICATION_GROUP)
                 .setNumber(1)
-                .addAction(messageReplyAction(notificationId, chatId))
+            if (!chatId.isNullOrBlank()) {
+                builder.addAction(messageReplyAction(notificationId, chatId))
+            }
         }
         if (isRelease) builder.setOnlyAlertOnce(true)
 
@@ -189,8 +191,7 @@ class AppNotificationManager(context: Context) {
         manager.notify(notificationId.hashCode(), builder.build())
     }
 
-    private fun messageReplyAction(notificationId: String, chatId: String?): Notification.Action? {
-        if (chatId.isNullOrBlank()) return null
+    private fun messageReplyAction(notificationId: String, chatId: String): Notification.Action {
         val replyIntent = Intent(appContext, MessageReplyReceiver::class.java).apply {
             action = "com.facevideo.app.MESSAGE_NOTIFICATION_REPLY.$notificationId"
             putExtra(MessageNotificationIntents.EXTRA_CHAT_ID, chatId)
