@@ -41,7 +41,7 @@ class MessageReplyReceiver : BroadcastReceiver() {
                     ?: throw IllegalStateException("Сервис сообщений сейчас недоступен.")
                 client.auth.currentUserOrNull()
                     ?: throw IllegalStateException("Войдите в A-Chat, чтобы отправить ответ.")
-                SupabaseChatRepository(client).sendMessage(chatId = chatId, text = reply)
+                SupabaseChatRepository(client).sendText(chatId = chatId, text = reply)
                 if (!notificationId.isNullOrBlank()) {
                     appContext.getSystemService(NotificationManager::class.java)
                         .cancel(notificationId.hashCode())
