@@ -9289,7 +9289,7 @@ private fun ProfileScreen(
                 Spacer(Modifier.weight(1f))
                 Box(
                     modifier = Modifier.size(42.dp)
-                        .clickable { scope.launch { profileScrollState.scrollTo(profileScrollState.maxValue) } },
+                        .clickable { startProfileEditor(0) },
                     contentAlignment = Alignment.Center
                 ) {
                     ProfileMenuGlyph("settings", AccentSlate)
@@ -9411,7 +9411,7 @@ private fun ProfileScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Box(
                                     modifier = Modifier.size(39.dp)
-                                        .clickable { startProfileEditor(0) },
+                                        .clickable { startProfileEditor(2) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     ProfileMenuGlyph("edit", AccentSlate)
