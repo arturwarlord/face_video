@@ -7836,6 +7836,7 @@ private fun ActiveVideoCallScreen(
 ) {
     val remoteRenderer = client.remoteVideoRenderer
     val localRenderer = client.localVideoRenderer
+    var controlsVisible by remember(client) { mutableStateOf(true) }
     val callOverlayColor = ThemeSurfaceRaised.copy(alpha = 0.93f)
     val callOverlayBorder = ThemeBorder.copy(alpha = 0.90f)
     val callErrorBackground = when {
@@ -7875,51 +7876,61 @@ private fun ActiveVideoCallScreen(
             )
         }
 
-        MinimizeCallButton(
-            onClick = onMinimize,
-            modifier = Modifier.align(Alignment.TopStart)
-                .padding(start = 14.dp, top = 12.dp)
+        // Tap on the video toggles the interface; controls layered above remain clickable.
+        Box(
+            Modifier.matchParentSize().pointerInput(controlsVisible) {
+                detectTapGestures { controlsVisible = !controlsVisible }
+            }
         )
 
-        Surface(
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart)
+        ) {
+            MinimizeCallButton(
+                onClick = onMinimize,
+                modifier = Modifier.padding(start = 14.dp, top = 12.dp)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopStart)
                 .padding(start = 14.dp, top = 62.dp, end = 126.dp)
-                .widthIn(max = 230.dp),
-            color = callOverlayColor,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, callOverlayBorder)
         ) {
-            Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
-                Text(
-                    peerName,
-                    color = MainText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    status,
-                    color = Muted,
-                    fontSize = 10.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (duration != null) {
-                    Spacer(Modifier.height(4.dp))
+            Surface(
+                modifier = Modifier.widthIn(max = 230.dp),
+                color = callOverlayColor,
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, callOverlayBorder)
+            ) {
+                Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
                     Text(
-                        duration,
-                        color = MainText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        status,
+                        color = Muted,
+                        fontSize = 9.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (duration != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            duration,
+                            color = MainText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
                 }
             }
         }
 
-        if (error != null) {
+        if (error != null && controlsVisible) {
             Surface(
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 78.dp, end = 126.dp)
@@ -7940,14 +7951,14 @@ private fun ActiveVideoCallScreen(
             }
         }
 
-        Surface(
+        // Individual circular buttons remain; the large tray behind them is removed.
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            color = callOverlayColor,
-            shape = RoundedCornerShape(26.dp),
-            border = BorderStroke(1.dp, callOverlayBorder),
-            shadowElevation = 8.dp
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 8.dp),
