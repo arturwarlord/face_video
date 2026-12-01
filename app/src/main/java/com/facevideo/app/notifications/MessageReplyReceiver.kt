@@ -1,6 +1,6 @@
 package com.facevideo.app.notifications
 
-import android.app.BroadcastReceiver
+import android.content.BroadcastReceiver
 import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.Context
