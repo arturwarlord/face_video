@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.app.Person
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,9 @@ import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -126,10 +130,14 @@ class AppNotificationManager(context: Context) {
             else -> 0xFF5266D8.toInt()
         }
 
+        val receivedAt = System.currentTimeMillis()
+        val timeLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(receivedAt))
         val builder = Notification.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(notificationAccent)
-            .setContentTitle(title)
+            .setWhen(receivedAt)
+            .setShowWhen(true)
+            .setContentTitle(if (isCall || isRelease) title else "$timeLabel  ·  $title")
             .setContentText(body.take(140))
             .setStyle(Notification.BigTextStyle().bigText(body.take(1000)))
             .setContentIntent(pendingIntent)
@@ -148,6 +156,7 @@ class AppNotificationManager(context: Context) {
         if (!isCall && !isRelease) {
             builder.setGroup(MESSAGE_NOTIFICATION_GROUP)
                 .setNumber(1)
+                .addAction(messageReplyAction(notificationId, chatId))
         }
         if (isRelease) builder.setOnlyAlertOnce(true)
 
@@ -178,6 +187,32 @@ class AppNotificationManager(context: Context) {
         }
 
         manager.notify(notificationId.hashCode(), builder.build())
+    }
+
+    private fun messageReplyAction(notificationId: String, chatId: String?): Notification.Action? {
+        if (chatId.isNullOrBlank()) return null
+        val replyIntent = Intent(appContext, MessageReplyReceiver::class.java).apply {
+            action = "com.facevideo.app.MESSAGE_NOTIFICATION_REPLY.$notificationId"
+            putExtra(MessageNotificationIntents.EXTRA_CHAT_ID, chatId)
+            putExtra(MessageReplyReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val replyPendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            "reply:$notificationId".hashCode(),
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val remoteInput = RemoteInput.Builder(MessageReplyReceiver.EXTRA_REMOTE_INPUT)
+            .setLabel("Сообщение…")
+            .build()
+        return Notification.Action.Builder(
+            Icon.createWithResource(appContext, R.drawable.ic_notification),
+            "Ответить",
+            replyPendingIntent
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
     }
 
     fun cancelNotification(notificationId: String) {
@@ -299,9 +334,13 @@ class AppNotificationManager(context: Context) {
         )
 
         incrementUnreadMessageCount(notificationId)
+        val receivedAt = System.currentTimeMillis()
+        val timeLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(receivedAt))
         val notification = Notification.Builder(appContext, MESSAGE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
+            .setWhen(receivedAt)
+            .setShowWhen(true)
+            .setContentTitle("$timeLabel  ·  $title")
             .setContentText(body.take(140))
             .setStyle(Notification.BigTextStyle().bigText(body.take(1000)))
             .setContentIntent(pendingIntent)
@@ -311,6 +350,7 @@ class AppNotificationManager(context: Context) {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
+            .addAction(messageReplyAction(notificationId, chatId))
             .build()
 
         manager.notify(notificationId.hashCode(), notification)
