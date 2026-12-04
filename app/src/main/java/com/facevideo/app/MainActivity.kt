@@ -186,8 +186,8 @@ import com.facevideo.app.data.GroupTopicDestination
 import com.facevideo.app.data.FaceVideoScheduledMessage
 import com.facevideo.app.data.FaceVideoProfile
 import com.facevideo.app.data.FaceVideoProfileStats
+import com.facevideo.app.data.FaceVideoPrivacySettings
 import com.facevideo.app.data.FaceVideoStoryCard
-import com.facevideo.app.data.FaceVideoPresence
 import com.facevideo.app.data.FaceVideoChatUnreadSummary
 import com.facevideo.app.data.formatChatMessageTime
 import com.facevideo.app.data.formatUnreadBadge
@@ -239,14 +239,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import io.github.jan.supabase.realtime.channel
-import io.github.jan.supabase.realtime.presenceDataFlow
-import io.github.jan.supabase.realtime.track
-import io.github.jan.supabase.realtime.realtime
 
 private data class PendingMessageReaction(
     val reaction: String?,
@@ -839,50 +834,13 @@ private fun FaceVideoApp(
     val liveRepository = remember(supabase) { supabase?.let { SupabaseChatRepository(it) } }
     val callRepository = remember(supabase) { supabase?.let { SupabaseCallRepository(it) } }
     val scope = rememberCoroutineScope()
-    var realtimeOnlineUserIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var databaseOnlineUserIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val onlineUserIds = realtimeOnlineUserIds + databaseOnlineUserIds
+    val onlineUserIds = databaseOnlineUserIds
     var presenceAvailable by remember { mutableStateOf(false) }
 
-    // Share online state only with authenticated ArturChat profiles through a private Realtime channel.
-    LaunchedEffect(supabase, userId) {
-        val currentClient = supabase ?: return@LaunchedEffect
-        val currentUserId = userId ?: return@LaunchedEffect
-        val presenceChannel = currentClient.channel("face_video:online") {
-            isPrivate = true
-        }
-        val presenceFlow = presenceChannel.presenceDataFlow<FaceVideoPresence>()
-        val presenceCollector = launch {
-            presenceFlow.collect { presences ->
-                realtimeOnlineUserIds = presences.mapTo(mutableSetOf()) { it.userId }
-            }
-        }
-
-        try {
-            presenceChannel.subscribe(blockUntilSubscribed = true)
-            presenceChannel.track(FaceVideoPresence(userId = currentUserId))
-            presenceAvailable = true
-            android.util.Log.i("ArturChatPresence", "Online presence connected")
-            awaitCancellation()
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            android.util.Log.w("ArturChatPresence", "Could not connect online presence", error)
-            realtimeOnlineUserIds = emptySet()
-            presenceAvailable = false
-        } finally {
-            presenceCollector.cancel()
-            runCatching { currentClient.realtime.removeChannel(presenceChannel) }
-                .onFailure {
-                    android.util.Log.w("ArturChatPresence", "Could not remove online presence channel", it)
-                }
-            realtimeOnlineUserIds = emptySet()
-            presenceAvailable = false
-        }
-    }
-
-    // Database heartbeat is the reliable fallback when Realtime Presence cannot
-    // reserve a connection. A user stays online while at least one device pings.
+    // Presence is read only through the RLS-filtered database heartbeat.
+    // The global Realtime topic is intentionally not used because it cannot
+    // enforce each user's "friends only" visibility setting.
     LaunchedEffect(liveRepository, userId) {
         val repository = liveRepository ?: return@LaunchedEffect
         val currentUserId = userId ?: return@LaunchedEffect
@@ -890,9 +848,11 @@ private fun FaceVideoApp(
             try {
                 repository.heartbeatOnlinePresence(currentUserId)
                 databaseOnlineUserIds = repository.listOnlineUserIds()
+                presenceAvailable = true
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
+                presenceAvailable = false
                 android.util.Log.w("ArturChatPresence", "Database online heartbeat failed", error)
             }
             delay(15_000L)
