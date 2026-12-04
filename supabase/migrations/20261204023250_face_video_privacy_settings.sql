@@ -61,7 +61,7 @@ begin
 
     insert into public.face_video_privacy_settings (user_id)
     values (v_user_id)
-    on conflict (user_id) do nothing;
+    on conflict on constraint face_video_privacy_settings_pkey do nothing;
 
     return query
     select s.user_id, s.last_seen_visibility, s.read_receipts_enabled, s.updated_at
@@ -109,7 +109,7 @@ begin
     values (
         v_user_id, p_last_seen_visibility, p_read_receipts_enabled, now()
     )
-    on conflict (user_id) do update
+    on conflict on constraint face_video_privacy_settings_pkey do update
        set last_seen_visibility = excluded.last_seen_visibility,
            read_receipts_enabled = excluded.read_receipts_enabled,
            updated_at = now();
