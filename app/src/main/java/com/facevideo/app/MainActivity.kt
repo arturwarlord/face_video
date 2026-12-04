@@ -9286,14 +9286,6 @@ private fun ProfileScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier.size(42.dp)
-                        .clickable { startProfileEditor(0) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ProfileMenuGlyph("settings", AccentSlate)
-                }
             }
 
             Spacer(Modifier.height(18.dp))
