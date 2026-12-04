@@ -10294,6 +10294,100 @@ private fun ProfileStat(
 }
 
 @Composable
+private fun PrivacyVisibilityOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = if (appOrangeChocolateTheme.value) Color(0xFFFFA64A) else AccentSlate
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = MainText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                color = Muted,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.size(21.dp)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) accent else ThemeBorder,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Box(Modifier.size(9.dp).background(accent, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyPreferenceSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val accent = if (appOrangeChocolateTheme.value) Color(0xFFFFA64A) else AccentSlate
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                title,
+                color = MainText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                subtitle,
+                color = Muted,
+                fontSize = 10.sp,
+                lineHeight = 15.sp
+            )
+        }
+        Box(
+            Modifier.size(width = 44.dp, height = 26.dp)
+                .clip(CircleShape)
+                .background(if (checked) accent else ThemeBorder)
+                .padding(3.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+        ) {
+            Box(
+                Modifier.size(20.dp)
+                    .background(Color.White, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProfileMenuRow(
     iconKind: String,
     title: String,
