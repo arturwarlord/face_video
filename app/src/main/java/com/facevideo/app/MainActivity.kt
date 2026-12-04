@@ -9045,6 +9045,10 @@ private fun ProfileScreen(
     var showDiscardChanges by remember { mutableStateOf(false) }
     var showAvatarPreview by remember { mutableStateOf(false) }
     var showPrivacyInfo by remember { mutableStateOf(false) }
+    var privacySettings by remember(userId) { mutableStateOf<FaceVideoPrivacySettings?>(null) }
+    var privacyLoading by remember(userId) { mutableStateOf(false) }
+    var privacySaving by remember(userId) { mutableStateOf(false) }
+    var privacyError by remember(userId) { mutableStateOf<String?>(null) }
     var showAppearanceInfo by remember { mutableStateOf(false) }
     var showDevicesInfo by remember { mutableStateOf(false) }
     var showEmailChangeDialog by remember(userId) { mutableStateOf(false) }
@@ -9096,6 +9100,64 @@ private fun ProfileScreen(
                 android.util.Log.w("ArturChatProfile", "Could not refresh profile counters", it)
             }
         }
+    }
+
+    LaunchedEffect(showPrivacyInfo, repository, userId) {
+        if (!showPrivacyInfo) return@LaunchedEffect
+        val currentRepository = repository
+        if (currentRepository == null || userId == null) {
+            privacyError = "Настройки приватности временно недоступны."
+            return@LaunchedEffect
+        }
+
+        privacyLoading = true
+        privacyError = null
+        runCatching { currentRepository.getPrivacySettings() }
+            .onSuccess { privacySettings = it }
+            .onFailure {
+                privacyError = it.message ?: "Не удалось загрузить настройки приватности."
+                android.util.Log.w("ArturChatPrivacy", "Could not load privacy settings", it)
+            }
+        privacyLoading = false
+    }
+
+    fun savePrivacySettings(
+        lastSeenVisibility: String,
+        readReceiptsEnabled: Boolean
+    ) {
+        val currentRepository = repository ?: return
+        if (userId == null || privacySaving) return
+        val previous = privacySettings ?: return
+        if (
+            previous.lastSeenVisibility == lastSeenVisibility &&
+            previous.readReceiptsEnabled == readReceiptsEnabled
+        ) return
+
+        privacySettings = previous.copy(
+            lastSeenVisibility = lastSeenVisibility,
+            readReceiptsEnabled = readReceiptsEnabled
+        )
+        privacySaving = true
+        privacyError = null
+        scope.launch {
+            runCatching {
+                currentRepository.updatePrivacySettings(
+                    lastSeenVisibility = lastSeenVisibility,
+                    readReceiptsEnabled = readReceiptsEnabled
+                )
+            }.onSuccess { saved ->
+                privacySettings = saved
+            }.onFailure { error ->
+                privacySettings = previous
+                privacyError = error.message ?: "Не удалось сохранить настройки приватности."
+                android.util.Log.w("ArturChatPrivacy", "Could not save privacy settings", error)
+            }
+            privacySaving = false
+        }
+    }
+
+    BackHandler(enabled = showPrivacyInfo) {
+        showPrivacyInfo = false
     }
 
     val hasChanges = profile?.let {
