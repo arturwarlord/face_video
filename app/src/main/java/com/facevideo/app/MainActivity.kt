@@ -9411,7 +9411,7 @@ private fun ProfileScreen(
                             subtitle = if (currentPrivacy.readReceiptsEnabled) {
                                 "Собеседники видят две цветные галочки, когда ты прочитал(а) их сообщения."
                             } else {
-                                "Собеседники не увидят, что ты прочитал(а) их сообщения. Ты также не будешь видеть их отметки о прочтении."
+                                "Отметка о прочтении не отправляется. Статусы доставки и прочтения сообщений других собеседников тоже не отображаются."
                             },
                             checked = currentPrivacy.readReceiptsEnabled,
                             enabled = !privacySaving,
@@ -9421,7 +9421,7 @@ private fun ProfileScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Отключение не мешает доставке сообщений и не влияет на счётчик непрочитанных.",
+                            "Отключение не мешает отправке и доставке сообщений и не влияет на счётчик непрочитанных.",
                             color = Muted,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
