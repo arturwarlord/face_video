@@ -79,6 +79,20 @@ data class FaceVideoProfileStats(
 )
 
 @Serializable
+data class FaceVideoPrivacySettings(
+    @SerialName("user_id") val userId: String,
+    @SerialName("last_seen_visibility") val lastSeenVisibility: String,
+    @SerialName("read_receipts_enabled") val readReceiptsEnabled: Boolean,
+    @SerialName("updated_at") val updatedAt: String
+)
+
+@Serializable
+private data class SetFaceVideoPrivacySettingsArguments(
+    @SerialName("p_last_seen_visibility") val lastSeenVisibility: String,
+    @SerialName("p_read_receipts_enabled") val readReceiptsEnabled: Boolean
+)
+
+@Serializable
 data class FaceVideoChannel(
     val id: String,
     val title: String,
@@ -856,6 +870,30 @@ class SupabaseChatRepository(
      * Loads chat summaries and enriches direct chats with the other participant's
      * profile photo. Two batched queries avoid an N+1 request per chat row.
      */
+    /** Privacy settings are stored in Supabase and follow the current authenticated session. */
+    suspend fun getPrivacySettings(): FaceVideoPrivacySettings =
+        client.postgrest.rpc("face_video_get_privacy_settings")
+            .decodeList<FaceVideoPrivacySettings>()
+            .firstOrNull()
+            ?: throw IllegalStateException("Не удалось загрузить настройки приватности.")
+
+    suspend fun updatePrivacySettings(
+        lastSeenVisibility: String,
+        readReceiptsEnabled: Boolean
+    ): FaceVideoPrivacySettings {
+        require(lastSeenVisibility in setOf("everyone", "friends", "nobody")) {
+            "Выбран недопустимый вариант видимости активности."
+        }
+        return client.postgrest.rpc(
+            "face_video_set_privacy_settings",
+            SetFaceVideoPrivacySettingsArguments(
+                lastSeenVisibility = lastSeenVisibility,
+                readReceiptsEnabled = readReceiptsEnabled
+            )
+        ).decodeList<FaceVideoPrivacySettings>().firstOrNull()
+            ?: throw IllegalStateException("Не удалось сохранить настройки приватности.")
+    }
+
     /** Save the current user's latest online heartbeat without depending on Realtime. */
     suspend fun heartbeatOnlinePresence(userId: String) {
         val row = FaceVideoOnlinePresenceRow(
