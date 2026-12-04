@@ -9275,7 +9275,178 @@ private fun ProfileScreen(
             .verticalScroll(profileScrollState)
             .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
-        if (!isEditing) {
+        if (showPrivacyInfo) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "‹",
+                    color = AccentSlate,
+                    fontSize = 31.sp,
+                    modifier = Modifier.clickable { showPrivacyInfo = false }
+                        .padding(end = 12.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "АККАУНТ И БЕЗОПАСНОСТЬ",
+                        color = AccentSlate,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        "Приватность",
+                        color = MainText,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(9.dp))
+            Text(
+                "Управляй тем, кто видит твою активность и когда собеседники узнают о прочтении сообщений.",
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(22.dp))
+
+            if (privacyLoading && privacySettings == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = AccentSlate,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Загружаем настройки…", color = Muted, fontSize = 11.sp)
+                }
+            }
+
+            val currentPrivacy = privacySettings
+            if (currentPrivacy != null) {
+                Text(
+                    "АКТИВНОСТЬ",
+                    color = AccentSlate,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(Modifier.height(7.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Panel,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, ThemeBorder.copy(alpha = 0.60f))
+                ) {
+                    Column(Modifier.padding(horizontal = 13.dp, vertical = 13.dp)) {
+                        Text(
+                            "Время последнего посещения и статус «В сети»",
+                            color = MainText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Кому показывать, когда ты был(а) в приложении и находишься ли сейчас онлайн.",
+                            color = Muted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        PrivacyVisibilityOption(
+                            title = "Все",
+                            subtitle = "Любой пользователь A-Chat",
+                            selected = currentPrivacy.lastSeenVisibility == "everyone",
+                            enabled = !privacySaving,
+                            onClick = {
+                                savePrivacySettings("everyone", currentPrivacy.readReceiptsEnabled)
+                            }
+                        )
+                        PrivacyVisibilityOption(
+                            title = "Только друзья",
+                            subtitle = "Только пользователи из списка друзей",
+                            selected = currentPrivacy.lastSeenVisibility == "friends",
+                            enabled = !privacySaving,
+                            onClick = {
+                                savePrivacySettings("friends", currentPrivacy.readReceiptsEnabled)
+                            }
+                        )
+                        PrivacyVisibilityOption(
+                            title = "Никто",
+                            subtitle = "Время и статус будут скрыты от остальных",
+                            selected = currentPrivacy.lastSeenVisibility == "nobody",
+                            enabled = !privacySaving,
+                            onClick = {
+                                savePrivacySettings("nobody", currentPrivacy.readReceiptsEnabled)
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    "СООБЩЕНИЯ",
+                    color = AccentSlate,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(Modifier.height(7.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Panel,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, ThemeBorder.copy(alpha = 0.60f))
+                ) {
+                    Column(Modifier.padding(horizontal = 13.dp, vertical = 13.dp)) {
+                        PrivacyPreferenceSwitchRow(
+                            title = "Подтверждения прочтения",
+                            subtitle = if (currentPrivacy.readReceiptsEnabled) {
+                                "Собеседники видят две цветные галочки, когда ты прочитал(а) их сообщения."
+                            } else {
+                                "Собеседники не увидят, что ты прочитал(а) их сообщения. Ты также не будешь видеть их отметки о прочтении."
+                            },
+                            checked = currentPrivacy.readReceiptsEnabled,
+                            enabled = !privacySaving,
+                            onCheckedChange = { enabled ->
+                                savePrivacySettings(currentPrivacy.lastSeenVisibility, enabled)
+                            }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Отключение не мешает доставке сообщений и не влияет на счётчик непрочитанных.",
+                            color = Muted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+
+            if (privacyError != null) {
+                Spacer(Modifier.height(13.dp))
+                ProfileFeedbackMessage(privacyError.orEmpty(), isSuccess = false)
+            }
+            if (privacySaving) {
+                Spacer(Modifier.height(10.dp))
+                Text("Сохраняем настройки…", color = Muted, fontSize = 10.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Настройки сохраняются автоматически и применяются ко всем устройствам твоего аккаунта.",
+                color = Muted,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+            )
+        } else if (!isEditing) {
             fun startProfileEditor(section: Int = 0) {
                 resetDraft()
                 isEditing = true
@@ -9514,7 +9685,10 @@ private fun ProfileScreen(
                         subtitle = "Кто видит вашу активность",
                         iconBackground = if (appOrangeChocolateTheme.value) Color(0xFFF1DFC9) else Color(0xFFECE8FF),
                         iconTint = if (appOrangeChocolateTheme.value) Color(0xFF8D5728) else Color(0xFF735BDA),
-                        onClick = { showPrivacyInfo = true }
+                        onClick = {
+                            showPrivacyInfo = true
+                            scope.launch { profileScrollState.scrollTo(0) }
+                        }
                     )
                 }
             }
@@ -9901,19 +10075,6 @@ private fun ProfileScreen(
             )
         }
         Spacer(Modifier.height(20.dp))
-    }
-
-    if (showPrivacyInfo) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyInfo = false },
-            title = { Text("Приватность") },
-            text = {
-                Text("Здесь будут собраны настройки видимости активности и список заблокированных пользователей. Отдельный пункт для заблокированных на главной странице профиля не нужен.")
-            },
-            confirmButton = {
-                TextButton(onClick = { showPrivacyInfo = false }) { Text("Понятно") }
-            }
-        )
     }
 
     if (showAppearanceInfo) {
