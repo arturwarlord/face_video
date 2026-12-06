@@ -1460,7 +1460,11 @@ private fun FaceVideoApp(
             openedChat != null
     ) {
         when {
-            activeCall != null && showActiveCallScreen -> showActiveCallScreen = false
+            activeCall != null && showActiveCallScreen -> {
+                val enteredPip = activeCall?.mediaType == "video" &&
+                    (hostActivity as? MainActivity)?.enterVideoCallPictureInPicture() == true
+                if (!enteredPip) showActiveCallScreen = false
+            }
             openedProfileUserId != null -> openedProfileUserId = null
             openedStoriesUserId != null -> openedStoriesUserId = null
             openedLiveChatId != null -> setOpenedLiveChat(null)
