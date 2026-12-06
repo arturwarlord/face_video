@@ -1003,7 +1003,7 @@ private fun FaceVideoApp(
     LaunchedEffect(videoCallPipEligible) {
         onPictureInPictureEligibilityChanged(videoCallPipEligible)
     }
-    DisposableEffect(onPictureInPictureEligibilityChanged) {
+    DisposableEffect(Unit) {
         onDispose { onPictureInPictureEligibilityChanged(false) }
     }
 
