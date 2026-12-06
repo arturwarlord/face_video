@@ -8065,7 +8065,7 @@ private fun ActiveVideoCallScreen(
             }
         }
 
-        if (error != null && controlsVisible) {
+        if (error != null && controlsVisible && !isPictureInPictureMode) {
             Surface(
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 78.dp, end = 126.dp)
