@@ -67,6 +67,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -1459,8 +1463,55 @@ private fun FaceVideoApp(
         }
     }
 
+    // Navigation swipes are only active while the main tab bar is visible.
+    // The gesture must start in the bottom 20% so chat/message swipe gestures
+    // and vertical scrolling across the rest of the screen keep their behaviour.
+    val mainNavigationVisible =
+        !(activeCall != null && showActiveCallScreen) &&
+            openedStoriesUserId == null &&
+            openedProfileUserId == null &&
+            openedLiveChatId == null &&
+            openedLiveChat == null &&
+            openedChat == null
+
     Column(
-        Modifier.fillMaxSize().then(
+        Modifier.fillMaxSize()
+            .pointerInput(selectedTab, mainNavigationVisible) {
+                if (mainNavigationVisible) {
+                    val horizontalSwipeThreshold = 56.dp.toPx()
+                    val navigationZoneTop = size.height * 0.80f
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.position.y < navigationZoneTop) {
+                            return@awaitEachGesture
+                        }
+
+                        var horizontalDistance = 0f
+                        val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                            horizontalDistance = overSlop
+                            change.consume()
+                        } ?: return@awaitEachGesture
+
+                        var dragChange = awaitHorizontalDragOrCancellation(dragStart.id)
+                        while (dragChange != null) {
+                            horizontalDistance += dragChange.position.x - dragChange.previousPosition.x
+                            dragChange.consume()
+                            dragChange = awaitHorizontalDragOrCancellation(dragChange.id)
+                        }
+
+                        if (kotlin.math.abs(horizontalDistance) >= horizontalSwipeThreshold) {
+                            val tabs = MainTab.values()
+                            val currentIndex = tabs.indexOf(selectedTab)
+                            val direction = if (horizontalDistance < 0f) 1 else -1
+                            val nextIndex = (currentIndex + direction).coerceIn(0, tabs.lastIndex)
+                            if (nextIndex != currentIndex) {
+                                selectedTab = tabs[nextIndex]
+                            }
+                        }
+                    }
+                }
+            }
+            .then(
             if (appOrangeChocolateTheme.value) {
                 // Let the exact Orange & Chocolate wallpaper from MainActivity
                 // remain visible underneath every tab and the bottom navigation.
