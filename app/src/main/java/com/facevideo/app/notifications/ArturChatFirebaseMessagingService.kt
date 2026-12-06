@@ -44,7 +44,8 @@ class ArturChatFirebaseMessagingService : FirebaseMessagingService() {
             releaseVersion = releaseVersion,
             releaseUrl = data["release_url"],
             chatId = data["chat_id"],
-            senderId = data["sender_id"]
+            senderId = data["sender_id"],
+            createdAt = data["created_at"]
         )
     }
 
