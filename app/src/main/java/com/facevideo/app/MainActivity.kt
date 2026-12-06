@@ -6,10 +6,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.app.PictureInPictureParams
 import android.view.LayoutInflater
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -19,6 +22,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -584,6 +588,67 @@ private fun Modifier.arturChatGradientBackground(): Modifier =
 class MainActivity : ComponentActivity() {
     private val pendingCallNotificationAction = MutableStateFlow<CallNotificationAction?>(null)
     private val pendingMessageNotificationAction = MutableStateFlow<MessageNotificationAction?>(null)
+    private val pictureInPictureModeFlow = MutableStateFlow(false)
+    @Volatile private var videoCallPictureInPictureEligible = false
+
+    private fun supportsVideoCallPictureInPicture(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun buildVideoCallPictureInPictureParams(autoEnter: Boolean): PictureInPictureParams {
+        val decorView = window.decorView
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+
+        if (decorView.width > 0 && decorView.height > 0) {
+            builder.setSourceRectHint(Rect(0, 0, decorView.width, decorView.height))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
+    }
+
+    private fun updateVideoCallPictureInPictureEligibility(eligible: Boolean) {
+        videoCallPictureInPictureEligible = eligible && supportsVideoCallPictureInPicture()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                setPictureInPictureParams(
+                    buildVideoCallPictureInPictureParams(videoCallPictureInPictureEligible)
+                )
+            }.onFailure {
+                android.util.Log.w("AChatPiP", "Could not update video-call PiP parameters.", it)
+            }
+        }
+    }
+
+    internal fun enterVideoCallPictureInPicture(): Boolean {
+        if (!videoCallPictureInPictureEligible || !supportsVideoCallPictureInPicture()) return false
+        return runCatching {
+            val params = buildVideoCallPictureInPictureParams(autoEnter = true)
+            setPictureInPictureParams(params)
+            enterPictureInPictureMode(params)
+        }.onFailure {
+            android.util.Log.w("AChatPiP", "Could not enter video-call PiP.", it)
+        }.getOrDefault(false)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 8–11 require an explicit request; Android 12+ uses auto-enter
+        // for the smooth gesture-to-home transition.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && videoCallPictureInPictureEligible) {
+            enterVideoCallPictureInPicture()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pictureInPictureModeFlow.value = isInPictureInPictureMode
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -672,6 +737,8 @@ class MainActivity : ComponentActivity() {
                                         userEmail = userEmail,
                                         userId = userId,
                                         onSignOut = onSignOut,
+                                        pictureInPictureModeFlow = pictureInPictureModeFlow,
+                                        onPictureInPictureEligibilityChanged = ::updateVideoCallPictureInPictureEligibility,
                                         callNotificationActionFlow = pendingCallNotificationAction,
                                         onCallNotificationActionHandled = { nonce ->
                                             if (pendingCallNotificationAction.value?.nonce == nonce) {
@@ -748,10 +815,13 @@ private fun FaceVideoApp(
     callNotificationActionFlow: StateFlow<CallNotificationAction?>,
     onCallNotificationActionHandled: (Long) -> Unit,
     messageNotificationActionFlow: StateFlow<MessageNotificationAction?>,
-    onMessageNotificationActionHandled: (Long) -> Unit
+    onMessageNotificationActionHandled: (Long) -> Unit,
+    pictureInPictureModeFlow: StateFlow<Boolean>,
+    onPictureInPictureEligibilityChanged: (Boolean) -> Unit
 ) {
     val callNotificationAction by callNotificationActionFlow.collectAsState()
     val messageNotificationAction by messageNotificationActionFlow.collectAsState()
+    val isPictureInPictureMode by pictureInPictureModeFlow.collectAsState(initial = false)
 
     val context = LocalContext.current
     val localCache = remember(context) { ArturChatLocalCache(context) }
@@ -900,24 +970,41 @@ private fun FaceVideoApp(
     var callClient by remember { mutableStateOf<WebRtcAudioCallClient?>(null) }
     var pendingCallAction by remember { mutableStateOf<PendingCallAction?>(null) }
 
-    // Switching to another app collapses the call UI into the in-app mini bar.
-    // The foreground service and WebRTC client continue running unchanged.
+    // The active-call foreground service keeps media alive. For video calls,
+    // the Activity itself remains visible in system PiP; audio calls collapse
+    // while backgrounded and reopen when the user returns through the call notification.
     val hostActivity = remember(context) {
         generateSequence(context as Context) { current ->
             (current as? ContextWrapper)?.baseContext
         }.filterIsInstance<ComponentActivity>().firstOrNull()
     }
+    val currentPictureInPictureMode by rememberUpdatedState(isPictureInPictureMode)
     DisposableEffect(hostActivity, activeCall?.id) {
         val hasActiveCall = activeCall != null
         val observer = LifecycleEventObserver { _, event ->
-            if (hasActiveCall && event == Lifecycle.Event.ON_STOP) {
-                showActiveCallScreen = false
+            val activityIsInPip =
+                hostActivity?.isInPictureInPictureMode == true || currentPictureInPictureMode
+            if (hasActiveCall && !activityIsInPip) {
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> showActiveCallScreen = false
+                    Lifecycle.Event.ON_START -> showActiveCallScreen = true
+                    else -> Unit
+                }
             }
         }
         hostActivity?.lifecycle?.addObserver(observer)
         onDispose {
             hostActivity?.lifecycle?.removeObserver(observer)
         }
+    }
+
+    val videoCallPipEligible =
+        activeCall?.mediaType == "video" && showActiveCallScreen && callClient != null
+    LaunchedEffect(videoCallPipEligible) {
+        onPictureInPictureEligibilityChanged(videoCallPipEligible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPictureInPictureEligibilityChanged(false) }
     }
 
     LaunchedEffect(activeCall?.id, activeCall?.status, activeCall?.answeredAt) {
@@ -1094,21 +1181,45 @@ private fun FaceVideoApp(
             }
 
             val newMessages = messages.filter { knownMessageIds.add(it.id) }
-            newMessages
-                .filter {
-                    it.senderId != currentUserId &&
-                        it.chatId != currentOpenedLiveChatId &&
-                        it.chatId !in currentMutedChatIds
+            val notificationMessages = newMessages.filter {
+                it.senderId != currentUserId &&
+                    it.chatId != currentOpenedLiveChatId &&
+                    it.chatId !in currentMutedChatIds
+            }
+            val notificationSenderNames = notificationMessages
+                .map { it.senderId }
+                .distinct()
+                .mapNotNull { senderId ->
+                    val profile = try {
+                        repository.getProfile(senderId)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        android.util.Log.w(
+                            "ArturChatNotifications",
+                            "Could not resolve notification sender name.",
+                            error
+                        )
+                        null
+                    }
+                    profile?.let {
+                        senderId to (it.displayName.trim().ifBlank { it.username })
+                    }
                 }
-                .forEach { message ->
-                    appNotifications.showMessage(
-                        notificationId = message.id,
-                        title = chatTitles[message.chatId] ?: "Новое сообщение",
-                        body = message.body,
-                        chatId = message.chatId,
-                        senderId = message.senderId
-                    )
-                }
+                .toMap()
+
+            notificationMessages.forEach { message ->
+                appNotifications.showMessage(
+                    notificationId = message.id,
+                    title = notificationSenderNames[message.senderId]
+                        ?: chatTitles[message.chatId]
+                        ?: "Новое сообщение",
+                    body = message.body,
+                    chatId = message.chatId,
+                    senderId = message.senderId,
+                    createdAt = message.createdAt
+                )
+            }
 
             if (newMessages.any { it.senderId != currentUserId }) {
                 unreadRefreshKey += 1
@@ -1349,7 +1460,11 @@ private fun FaceVideoApp(
             openedChat != null
     ) {
         when {
-            activeCall != null && showActiveCallScreen -> showActiveCallScreen = false
+            activeCall != null && showActiveCallScreen -> {
+                val enteredPip = activeCall?.mediaType == "video" &&
+                    (hostActivity as? MainActivity)?.enterVideoCallPictureInPicture() == true
+                if (!enteredPip) showActiveCallScreen = false
+            }
             openedProfileUserId != null -> openedProfileUserId = null
             openedStoriesUserId != null -> openedStoriesUserId = null
             openedLiveChatId != null -> setOpenedLiveChat(null)
@@ -1558,8 +1673,13 @@ private fun FaceVideoApp(
                         callClient?.setCameraEnabled(callCameraEnabled)
                     },
                     onSwitchCamera = { callClient?.switchCamera() },
-                    onMinimize = { showActiveCallScreen = false },
-                    onEnd = { finishCall() }
+                    onMinimize = {
+                        val enteredPip = (hostActivity as? MainActivity)
+                            ?.enterVideoCallPictureInPicture() == true
+                        if (!enteredPip) showActiveCallScreen = false
+                    },
+                    onEnd = { finishCall() },
+                    isPictureInPictureMode = isPictureInPictureMode
                 )
             } else {
                 ActiveAudioCallScreen(
@@ -7843,7 +7963,8 @@ private fun ActiveVideoCallScreen(
     onToggleCamera: () -> Unit,
     onSwitchCamera: () -> Unit,
     onMinimize: () -> Unit,
-    onEnd: () -> Unit
+    onEnd: () -> Unit,
+    isPictureInPictureMode: Boolean = false
 ) {
     val remoteRenderer = client.remoteVideoRenderer
     val localRenderer = client.localVideoRenderer
@@ -7866,7 +7987,12 @@ private fun ActiveVideoCallScreen(
         else -> Color(0xFFA85F6E)
     }
 
-    Box(Modifier.fillMaxSize().arturChatGradientBackground()) {
+    Box(
+        Modifier.fillMaxSize().then(
+            if (isPictureInPictureMode) Modifier.background(Color.Black)
+            else Modifier.arturChatGradientBackground()
+        )
+    ) {
         if (remoteRenderer != null) {
             AndroidView(factory = { remoteRenderer }, modifier = Modifier.fillMaxSize())
         } else {
@@ -7875,7 +8001,7 @@ private fun ActiveVideoCallScreen(
             }
         }
 
-        if (localRenderer != null) {
+        if (!isPictureInPictureMode && localRenderer != null) {
             AndroidView(
                 factory = { localRenderer },
                 modifier = Modifier
@@ -7888,14 +8014,16 @@ private fun ActiveVideoCallScreen(
         }
 
         // Tap on the video toggles the interface; controls layered above remain clickable.
-        Box(
-            Modifier.matchParentSize().pointerInput(controlsVisible) {
-                detectTapGestures { controlsVisible = !controlsVisible }
-            }
-        )
+        if (!isPictureInPictureMode) {
+            Box(
+                Modifier.matchParentSize().pointerInput(controlsVisible) {
+                    detectTapGestures { controlsVisible = !controlsVisible }
+                }
+            )
+        }
 
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = controlsVisible && !isPictureInPictureMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopStart)
@@ -7907,7 +8035,7 @@ private fun ActiveVideoCallScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = controlsVisible && !isPictureInPictureMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopStart)
@@ -7941,7 +8069,7 @@ private fun ActiveVideoCallScreen(
             }
         }
 
-        if (error != null && controlsVisible) {
+        if (error != null && controlsVisible && !isPictureInPictureMode) {
             Surface(
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 78.dp, end = 126.dp)
@@ -7964,7 +8092,7 @@ private fun ActiveVideoCallScreen(
 
         // Individual circular buttons remain; the large tray behind them is removed.
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = controlsVisible && !isPictureInPictureMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)

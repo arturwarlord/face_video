@@ -19,6 +19,8 @@ import java.util.Date
 import java.util.Locale
 import android.os.Build
 import android.os.VibrationEffect
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.Vibrator
 import com.facevideo.app.MainActivity
 import com.facevideo.app.R
@@ -43,6 +45,14 @@ internal data class MessageNotificationAction(
     val chatId: String,
     val senderId: String?,
     val nonce: Long
+)
+
+private data class StoredNotificationMessage(
+    val eventId: String,
+    val senderName: String,
+    val senderId: String,
+    val body: String,
+    val timestamp: Long
 )
 
 
@@ -89,7 +99,8 @@ class AppNotificationManager(context: Context) {
         releaseVersion: String? = null,
         releaseUrl: String? = null,
         chatId: String? = null,
-        senderId: String? = null
+        senderId: String? = null,
+        createdAt: String? = null
     ) {
         if (
             Build.VERSION.SDK_INT >= 33 &&
@@ -102,6 +113,17 @@ class AppNotificationManager(context: Context) {
             isCall -> CALL_CHANNEL_ID
             isRelease -> RELEASE_CHANNEL_ID
             else -> MESSAGE_CHANNEL_ID
+        }
+        if (!isCall && !isRelease && !chatId.isNullOrBlank()) {
+            showConversationMessage(
+                eventId = notificationId,
+                senderName = title,
+                body = body,
+                chatId = chatId,
+                senderId = senderId,
+                createdAt = createdAt
+            )
+            return
         }
         val intent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -311,7 +333,8 @@ class AppNotificationManager(context: Context) {
         title: String,
         body: String,
         chatId: String,
-        senderId: String
+        senderId: String,
+        createdAt: String? = null
     ) {
         if (
             Build.VERSION.SDK_INT >= 33 &&
@@ -320,7 +343,51 @@ class AppNotificationManager(context: Context) {
             return
         }
 
-        val intent = Intent(appContext, MainActivity::class.java).apply {
+        showConversationMessage(
+            eventId = notificationId,
+            senderName = title,
+            body = body,
+            chatId = chatId,
+            senderId = senderId,
+            createdAt = createdAt
+        )
+    }
+
+    /**
+     * Keeps a single expandable MessagingStyle notification per conversation.
+     * Recent messages from the same chat live inside that notification; another
+     * chat receives a separate child card under the A-Chat notification group.
+     */
+    private fun showConversationMessage(
+        eventId: String,
+        senderName: String,
+        body: String,
+        chatId: String,
+        senderId: String?,
+        createdAt: String?
+    ) {
+        if (chatId.isBlank()) return
+
+        incrementUnreadMessageCount(eventId)
+
+        val message = StoredNotificationMessage(
+            eventId = eventId,
+            senderName = senderName.ifBlank { "Новое сообщение" },
+            senderId = senderId.orEmpty(),
+            body = body.take(1000),
+            timestamp = parseNotificationTimestamp(createdAt) ?: System.currentTimeMillis()
+        )
+        val history = appendMessageToHistory(chatId, message)
+        val conversationKey = conversationNotificationKey(chatId)
+
+        // On upgrade, clear already-visible per-message cards once. Subsequent
+        // notifications are represented by one stable child per conversation.
+        clearLegacyMessageNotificationsOnce()
+        history.forEach { oldMessage ->
+            manager.cancel(oldMessage.eventId.hashCode())
+        }
+
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -329,33 +396,156 @@ class AppNotificationManager(context: Context) {
         }
         val pendingIntent = PendingIntent.getActivity(
             appContext,
-            notificationId.hashCode(),
-            intent,
+            conversationKey.hashCode(),
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        incrementUnreadMessageCount(notificationId)
-        val receivedAt = System.currentTimeMillis()
-        val timeLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(receivedAt))
+        val messagingStyle = Notification.MessagingStyle("Вы")
+        history.forEach { item ->
+            messagingStyle.addMessage(item.body, item.timestamp, item.senderName)
+        }
+
+        val appearance = appContext.getSharedPreferences("arturchat_appearance", Context.MODE_PRIVATE)
+        val notificationAccent = when {
+            appearance.getBoolean("orange_chocolate_theme_enabled", false) -> 0xFFFF9B3D.toInt()
+            appearance.getBoolean("black_theme_enabled", false) -> 0xFF91A4FF.toInt()
+            else -> 0xFF5266D8.toInt()
+        }
+
         val notification = Notification.Builder(appContext, MESSAGE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setWhen(receivedAt)
+            .setColor(notificationAccent)
+            .setWhen(message.timestamp)
             .setShowWhen(true)
-            .setContentTitle("$timeLabel  ·  $title")
-            .setContentText(body.take(140))
-            .setStyle(Notification.BigTextStyle().bigText(body.take(1000)))
+            .setContentTitle(message.senderName)
+            .setContentText(message.body.take(140))
+            .setStyle(messagingStyle)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setGroup(MESSAGE_NOTIFICATION_GROUP)
-            .setNumber(1)
+            .setNumber(history.size)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
-            .addAction(messageReplyAction(notificationId, chatId))
+            .addAction(messageReplyAction(conversationKey, chatId))
             .build()
 
-        manager.notify(notificationId.hashCode(), notification)
+        manager.notify(conversationKey.hashCode(), notification)
     }
+
+    /** Updates the conversation card while keeping inline reply available after a send error. */
+    fun showReplyFailure(notificationId: String, chatId: String) {
+        val latest = loadMessageHistory(chatId).lastOrNull()
+        val title = latest?.senderName ?: "A-Chat"
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MessageNotificationIntents.EXTRA_CHAT_ID, chatId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            notificationId.hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val failure = Notification.Builder(appContext, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText("Ответ не отправлен. Откройте чат и повторите попытку.")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setDefaults(0)
+            .setGroup(MESSAGE_NOTIFICATION_GROUP)
+            .addAction(messageReplyAction(notificationId, chatId))
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .build()
+        manager.notify(notificationId.hashCode(), failure)
+    }
+
+    private fun clearLegacyMessageNotificationsOnce() {
+        synchronized(MESSAGE_HISTORY_LOCK) {
+            val preferences = messageHistoryPreferences()
+            if (preferences.getBoolean(KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED, false)) return
+
+            val cleared = runCatching {
+                manager.activeNotifications
+                    .filter {
+                        it.id != UNREAD_BADGE_NOTIFICATION_ID &&
+                            it.notification.group == MESSAGE_NOTIFICATION_GROUP
+                    }
+                    .forEach { manager.cancel(it.tag, it.id) }
+            }.isSuccess
+
+            if (cleared) {
+                preferences.edit()
+                    .putBoolean(KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED, true)
+                    .apply()
+            }
+        }
+    }
+
+    private fun appendMessageToHistory(
+        chatId: String,
+        message: StoredNotificationMessage
+    ): List<StoredNotificationMessage> = synchronized(MESSAGE_HISTORY_LOCK) {
+        val preferences = messageHistoryPreferences()
+        val history = loadMessageHistory(chatId).toMutableList()
+        if (history.none { it.eventId == message.eventId }) {
+            history.add(message)
+        }
+        val recent = history.sortedBy { it.timestamp }
+            .takeLast(MAX_NOTIFICATION_HISTORY_MESSAGES)
+        val array = JSONArray()
+        recent.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("eventId", item.eventId)
+                    .put("senderName", item.senderName)
+                    .put("senderId", item.senderId)
+                    .put("body", item.body)
+                    .put("timestamp", item.timestamp)
+            )
+        }
+        preferences.edit().putString("history:$chatId", array.toString()).apply()
+        recent
+    }
+
+    private fun loadMessageHistory(chatId: String): List<StoredNotificationMessage> {
+        val raw = messageHistoryPreferences().getString("history:$chatId", null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.getJSONObject(index)
+                    add(
+                        StoredNotificationMessage(
+                            eventId = item.optString("eventId"),
+                            senderName = item.optString("senderName", "Новое сообщение"),
+                            senderId = item.optString("senderId"),
+                            body = item.optString("body"),
+                            timestamp = item.optLong("timestamp")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun messageHistoryPreferences() = appContext.getSharedPreferences(
+        MESSAGE_HISTORY_PREFERENCES,
+        Context.MODE_PRIVATE
+    )
+
+    private fun conversationNotificationKey(chatId: String) = "conversation:$chatId"
+
+    private fun parseNotificationTimestamp(value: String?): Long? =
+        value?.let { timestamp ->
+            runCatching { java.time.Instant.parse(timestamp).toEpochMilli() }.getOrNull()
+        }
 
     /**
      * Syncs the launcher badge with the unread total supplied by Supabase.
@@ -466,6 +656,10 @@ class AppNotificationManager(context: Context) {
         const val CALL_CHANNEL_ID = "arturchat_calls"
         const val RELEASE_CHANNEL_ID = "arturchat_releases_v1"
         const val MESSAGE_NOTIFICATION_GROUP = "com.facevideo.app.MESSAGE_NOTIFICATIONS"
+        const val MESSAGE_HISTORY_PREFERENCES = "arturchat_message_notification_history"
+        const val MAX_NOTIFICATION_HISTORY_MESSAGES = 8
+        const val KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED = "legacy_message_notifications_cleared"
+        val MESSAGE_HISTORY_LOCK = Any()
         const val UNREAD_BADGE_NOTIFICATION_ID = 0x0A7C0
         const val BADGE_PREFERENCES = "arturchat_notification_badge"
         const val KEY_UNREAD_MESSAGE_COUNT = "unread_message_count"
