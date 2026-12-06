@@ -1095,34 +1095,44 @@ private fun FaceVideoApp(
 
             val newMessages = messages.filter { knownMessageIds.add(it.id) }
             val notificationMessages = newMessages.filter {
-            it.senderId != currentUserId &&
-                it.chatId != currentOpenedLiveChatId &&
-                it.chatId !in currentMutedChatIds
-        }
-        val notificationSenderNames = notificationMessages
-            .map { it.senderId }
-            .distinct()
-            .mapNotNull { senderId ->
-                runCatching { repository.getProfile(senderId) }
-                    .getOrNull()
-                    ?.let { profile ->
-                        senderId to (profile.displayName.trim().ifBlank { profile.username })
-                    }
+                it.senderId != currentUserId &&
+                    it.chatId != currentOpenedLiveChatId &&
+                    it.chatId !in currentMutedChatIds
             }
-            .toMap()
+            val notificationSenderNames = notificationMessages
+                .map { it.senderId }
+                .distinct()
+                .mapNotNull { senderId ->
+                    val profile = try {
+                        repository.getProfile(senderId)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        android.util.Log.w(
+                            "ArturChatNotifications",
+                            "Could not resolve notification sender name.",
+                            error
+                        )
+                        null
+                    }
+                    profile?.let {
+                        senderId to (it.displayName.trim().ifBlank { it.username })
+                    }
+                }
+                .toMap()
 
-        notificationMessages.forEach { message ->
-            appNotifications.showMessage(
-                notificationId = message.id,
-                title = notificationSenderNames[message.senderId]
-                    ?: chatTitles[message.chatId]
-                    ?: "Новое сообщение",
-                body = message.body,
-                chatId = message.chatId,
-                senderId = message.senderId,
-                createdAt = message.createdAt
-            )
-        }
+            notificationMessages.forEach { message ->
+                appNotifications.showMessage(
+                    notificationId = message.id,
+                    title = notificationSenderNames[message.senderId]
+                        ?: chatTitles[message.chatId]
+                        ?: "Новое сообщение",
+                    body = message.body,
+                    chatId = message.chatId,
+                    senderId = message.senderId,
+                    createdAt = message.createdAt
+                )
+            }
 
             if (newMessages.any { it.senderId != currentUserId }) {
                 unreadRefreshKey += 1
