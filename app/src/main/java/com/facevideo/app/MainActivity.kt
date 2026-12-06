@@ -1094,21 +1094,35 @@ private fun FaceVideoApp(
             }
 
             val newMessages = messages.filter { knownMessageIds.add(it.id) }
-            newMessages
-                .filter {
-                    it.senderId != currentUserId &&
-                        it.chatId != currentOpenedLiveChatId &&
-                        it.chatId !in currentMutedChatIds
-                }
-                .forEach { message ->
-                    appNotifications.showMessage(
-                        notificationId = message.id,
-                        title = chatTitles[message.chatId] ?: "Новое сообщение",
-                        body = message.body,
-                        chatId = message.chatId,
-                        senderId = message.senderId
-                    )
-                }
+            val notificationMessages = newMessages.filter {
+            it.senderId != currentUserId &&
+                it.chatId != currentOpenedLiveChatId &&
+                it.chatId !in currentMutedChatIds
+        }
+        val notificationSenderNames = notificationMessages
+            .map { it.senderId }
+            .distinct()
+            .mapNotNull { senderId ->
+                runCatching { repository.getProfile(senderId) }
+                    .getOrNull()
+                    ?.let { profile ->
+                        senderId to (profile.displayName.trim().ifBlank { profile.username })
+                    }
+            }
+            .toMap()
+
+        notificationMessages.forEach { message ->
+            appNotifications.showMessage(
+                notificationId = message.id,
+                title = notificationSenderNames[message.senderId]
+                    ?: chatTitles[message.chatId]
+                    ?: "Новое сообщение",
+                body = message.body,
+                chatId = message.chatId,
+                senderId = message.senderId,
+                createdAt = message.createdAt
+            )
+        }
 
             if (newMessages.any { it.senderId != currentUserId }) {
                 unreadRefreshKey += 1
