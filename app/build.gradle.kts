@@ -12,8 +12,8 @@ plugins {
 val supabaseUrl = providers.gradleProperty("SUPABASE_URL").orElse("").get()
 val supabasePublishableKey = providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY").orElse("").get()
 val firebaseConfigExists = file("google-services.json").exists()
-val appVersionName = providers.gradleProperty("APP_VERSION_NAME").orElse("0.9.26").get()
-val appVersionCode = providers.gradleProperty("APP_VERSION_CODE").orElse("9026").get().toInt()
+val appVersionName = providers.gradleProperty("APP_VERSION_NAME").orElse("0.9.27").get()
+val appVersionCode = providers.gradleProperty("APP_VERSION_CODE").orElse("9027").get().toInt()
 
 fun String.asBuildConfigString(): String =
     "\""+ replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -127,6 +127,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // In-chat circular video notes: CameraX capture and Media3 playback.
     implementation("androidx.camera:camera-camera2:1.6.2")
