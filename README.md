@@ -104,19 +104,21 @@ Minimum supported Android version: Android 8.0 (API 26).
 
 The release workflow reads the following repository Actions secrets from the private signing setup archive:
 
-- `A-CHAT_KEYSTORE_BASE64`
-- `A-CHAT_KEYSTORE_PASSWORD`
-- `A-CHAT_KEY_ALIAS`
-- `A-CHAT_KEY_PASSWORD`
+- `ARTURCHAT_KEYSTORE_BASE64`
+- `ARTURCHAT_KEYSTORE_PASSWORD`
+- `ARTURCHAT_KEY_ALIAS`
+- `ARTURCHAT_KEY_PASSWORD`
 
 Keep the keystore and passwords backed up privately. Never commit them or include them in an APK.
 
-The first stable release, `v0.4.0`, has already been published. To publish a later release, open **Actions → A-Chat release → Run workflow**, choose the `main` branch, and enter the next semantic version in `release_tag`. The workflow creates the tag, tests the app, verifies the APK signature, calculates its SHA-256 checksum and publishes both assets. The current stable release is `v0.4.3`; the next fix release is planned as `v0.4.4` after Android Actions verification and the two-device call test. Tag pushes also trigger the workflow automatically.
+To prepare a public release, open the [A-Chat release workflow](https://github.com/arturwarlord/face_video/actions/workflows/release.yml), select the `main` branch and click **Run workflow**. The `release_tag` field is pre-filled with `0.9.28`; replace it with the intended semantic version if needed. Enter either `0.9.28` or `v0.9.28`.
+
+The workflow creates the version tag, runs unit tests, builds the signed release APK, verifies its signature, calculates SHA-256 checksums, publishes `A-Chat.apk` and the compatibility alias `ArturChat.apk`, and sends release notifications through Supabase. Android `versionCode` is calculated from the semantic version, so `0.9.28` maps to `9028`.
+
+**Important:** clicking **Run workflow** starts the public release process and sends update notifications to registered devices. Do not start it until the release is intended to go public. A-Chat `0.9.28` is prepared and tested, but this preparation step does not publish it. Tag pushes also trigger the release workflow automatically.
 
 The current GitHub Actions debug APK is for testing only. It is not the signed release channel used by the updater.
 
 **Important:** the first release signed with the new permanent key cannot update an already-installed APK signed with a different temporary debug key. Install the first signed A-Chat release once; all later releases can update over it without manually downloading APK files. Supabase messages are stored online, so they remain on the server, but you may need to sign in again after that one-time change of signing key.
-
-The current published stable release is v0.4.3. Release v0.4.4 contains the ICE gathering and Android message-notification fixes; it must still be verified on two physical phones.
 
 The self-hosted updater is intended for direct APK distribution. If A-Chat is later published on Google Play, switch to the Play Core in-app update flow and remove the sideload-only install permission.
