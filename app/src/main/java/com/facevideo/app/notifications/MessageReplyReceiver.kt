@@ -1,57 +1,54 @@
 package com.facevideo.app.notifications
 
 import android.content.BroadcastReceiver
-import android.app.NotificationManager
-import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.app.RemoteInput
 import android.util.Log
-import com.facevideo.app.data.SupabaseChatRepository
-import com.facevideo.app.data.SupabaseClientProvider
-import io.github.jan.supabase.auth.auth
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import androidx.work.Data
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
 
 /**
- * Sends a text reply directly from the Android notification shade.
- * The receiver is private to this app and uses the signed-in Supabase session;
- * chat membership and message insertion remain protected by database RLS.
+ * Captures Android's inline reply and hands network work to WorkManager.
+ *
+ * The receiver returns immediately so Android can dismiss the inline-reply
+ * progress indicator; the actual Supabase request continues independently.
  */
 class MessageReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val pendingResult = goAsync()
         val appContext = context.applicationContext
         val chatId = intent.getStringExtra(MessageNotificationIntents.EXTRA_CHAT_ID)
         val notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
+            ?: chatId?.let { "conversation:$it" }
         val reply = RemoteInput.getResultsFromIntent(intent)
             ?.getCharSequence(EXTRA_REMOTE_INPUT)
             ?.toString()
             ?.trim()
 
-        if (chatId.isNullOrBlank() || reply.isNullOrBlank()) {
-            pendingResult.finish()
+        if (chatId.isNullOrBlank() || notificationId.isNullOrBlank() || reply.isNullOrBlank()) {
+            Log.w(TAG, "Inline reply was missing its chat, notification, or text payload.")
             return
         }
 
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                val client = SupabaseClientProvider.client
-                    ?: throw IllegalStateException("Сервис сообщений сейчас недоступен.")
-                client.auth.currentUserOrNull()
-                    ?: throw IllegalStateException("Войдите в A-Chat, чтобы отправить ответ.")
-                SupabaseChatRepository(client).sendText(chatId = chatId, text = reply)
-                if (!notificationId.isNullOrBlank()) {
-                    appContext.getSystemService(NotificationManager::class.java)
-                        .cancel(notificationId.hashCode())
-                }
-                Log.i(TAG, "Inline notification reply sent for chat $chatId.")
-            } catch (error: Exception) {
-                Log.e(TAG, "Could not send inline notification reply.", error)
-            } finally {
-                pendingResult.finish()
-            }
+        val request = OneTimeWorkRequestBuilder<MessageReplyWorker>()
+            .setInputData(
+                Data.Builder()
+                    .putString(MessageReplyWorker.KEY_CHAT_ID, chatId)
+                    .putString(MessageReplyWorker.KEY_REPLY_TEXT, reply)
+                    .putString(MessageReplyWorker.KEY_NOTIFICATION_ID, notificationId)
+                    .build()
+            )
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+
+        try {
+            WorkManager.getInstance(appContext).enqueue(request)
+            Log.i(TAG, "Queued inline notification reply for chat $chatId.")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not queue inline notification reply.", error)
+            AppNotificationManager(appContext).showReplyFailure(notificationId, chatId)
         }
     }
 
