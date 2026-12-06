@@ -380,7 +380,9 @@ class AppNotificationManager(context: Context) {
         val history = appendMessageToHistory(chatId, message)
         val conversationKey = conversationNotificationKey(chatId)
 
-        // Remove the older per-message cards created by previous app versions.
+        // On upgrade, clear already-visible per-message cards once. Subsequent
+        // notifications are represented by one stable child per conversation.
+        clearLegacyMessageNotificationsOnce()
         history.forEach { oldMessage ->
             manager.cancel(oldMessage.eventId.hashCode())
         }
@@ -462,6 +464,28 @@ class AppNotificationManager(context: Context) {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()
         manager.notify(notificationId.hashCode(), failure)
+    }
+
+    private fun clearLegacyMessageNotificationsOnce() {
+        synchronized(MESSAGE_HISTORY_LOCK) {
+            val preferences = messageHistoryPreferences()
+            if (preferences.getBoolean(KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED, false)) return
+
+            val cleared = runCatching {
+                manager.activeNotifications
+                    .filter {
+                        it.id != UNREAD_BADGE_NOTIFICATION_ID &&
+                            it.notification.group == MESSAGE_NOTIFICATION_GROUP
+                    }
+                    .forEach { manager.cancel(it.tag, it.id) }
+            }.isSuccess
+
+            if (cleared) {
+                preferences.edit()
+                    .putBoolean(KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED, true)
+                    .apply()
+            }
+        }
     }
 
     private fun appendMessageToHistory(
@@ -634,6 +658,7 @@ class AppNotificationManager(context: Context) {
         const val MESSAGE_NOTIFICATION_GROUP = "com.facevideo.app.MESSAGE_NOTIFICATIONS"
         const val MESSAGE_HISTORY_PREFERENCES = "arturchat_message_notification_history"
         const val MAX_NOTIFICATION_HISTORY_MESSAGES = 8
+        const val KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED = "legacy_message_notifications_cleared"
         val MESSAGE_HISTORY_LOCK = Any()
         const val UNREAD_BADGE_NOTIFICATION_ID = 0x0A7C0
         const val BADGE_PREFERENCES = "arturchat_notification_badge"
