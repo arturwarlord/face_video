@@ -12041,6 +12041,25 @@ private fun InboxBackGlyph() {
 }
 
 @Composable
+private fun ChatPaperclipGlyph(tint: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val line = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        val paperclip = Path().apply {
+            moveTo(w * 0.63f, h * 0.12f)
+            cubicTo(w * 0.80f, h * 0.00f, w * 0.98f, h * 0.19f, w * 0.83f, h * 0.35f)
+            lineTo(w * 0.43f, h * 0.76f)
+            cubicTo(w * 0.27f, h * 0.92f, w * 0.08f, h * 0.69f, w * 0.24f, h * 0.53f)
+            lineTo(w * 0.62f, h * 0.15f)
+            cubicTo(w * 0.73f, h * 0.04f, w * 0.87f, h * 0.19f, w * 0.76f, h * 0.30f)
+            lineTo(w * 0.40f, h * 0.66f)
+        }
+        drawPath(paperclip, tint, style = line)
+    }
+}
+
+@Composable
 private fun ChatSendGlyph() {
     Canvas(Modifier.size(22.dp)) {
         val line = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
