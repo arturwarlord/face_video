@@ -418,6 +418,12 @@ private data class MessageReplyPreview(
     val text: String
 )
 
+private data class PendingChatAttachmentDownload(
+    val path: String,
+    val fileName: String,
+    val mimeType: String
+)
+
 internal data class PreparedChatImage(
     val bytes: ByteArray,
     val fileName: String
@@ -4087,6 +4093,10 @@ private fun LiveChatScreen(
     var autoStartVideoNote by remember(chat.id) { mutableStateOf(false) }
     var videoNoteAutoStartRequested by remember(chat.id) { mutableStateOf(false) }
     var showSendOptions by remember(chat.id) { mutableStateOf(false) }
+    var showAttachmentOptions by remember(chat.id) { mutableStateOf(false) }
+    var pendingAttachmentDownload by remember(chat.id) {
+        mutableStateOf<PendingChatAttachmentDownload?>(null)
+    }
     var voiceRecordingStartedAt by remember(chat.id) { mutableStateOf(0L) }
     var voiceRecordingDurationMs by remember(chat.id) { mutableStateOf(0L) }
     val voiceAmplitudeSamples = remember(chat.id) { mutableStateListOf<Int>() }
