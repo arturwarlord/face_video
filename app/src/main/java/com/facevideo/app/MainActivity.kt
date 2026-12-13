@@ -6920,29 +6920,6 @@ private fun formatChatDateDivider(
 }
 
 @Composable
-private fun LinkifiedChatMessageText(
-    text: String,
-    color: Color,
-    fontSize: androidx.compose.ui.unit.TextUnit,
-    linkColor: Color,
-    modifier: Modifier = Modifier,
-    maxLines: Int = Int.MAX_VALUE,
-    overflow: TextOverflow = TextOverflow.Clip
-) {
-    val annotatedText = remember(text, linkColor) {
-        buildChatMessageAnnotatedString(text, linkColor)
-    }
-    Text(
-        text = annotatedText,
-        color = color,
-        fontSize = fontSize,
-        modifier = modifier,
-        maxLines = maxLines,
-        overflow = overflow
-    )
-}
-
-@Composable
 private fun MessageBubble(
     message: ChatMessage,
     showTime: Boolean = true,
