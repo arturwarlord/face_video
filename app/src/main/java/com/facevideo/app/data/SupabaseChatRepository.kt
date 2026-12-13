@@ -664,12 +664,17 @@ class SupabaseChatRepository(
         storyOwnerId: String? = null,
         includeMediaUrls: Boolean = true
     ): List<FaceVideoStoryCard> {
+        val now = java.time.Instant.now()
         val rows = client.from("face_video_stories").select {
             if (storyOwnerId != null) {
                 filter { eq("user_id", storyOwnerId) }
             }
             order("created_at", Order.DESCENDING)
         }.decodeList<FaceVideoStory>()
+            .filter { row ->
+                runCatching { java.time.Instant.parse(row.expiresAt).isAfter(now) }
+                    .getOrDefault(false)
+            }
         if (rows.isEmpty()) return emptyList()
 
         val visibleUserIds = rows.mapTo(mutableSetOf()) { it.userId }
@@ -694,6 +699,54 @@ class SupabaseChatRepository(
             )
         }
     }
+
+    /**
+     * Returns all of the signed-in user's stories, including expired stories.
+     * Expired records are kept for the owner's private archive; storage remains
+     * private and the database policy prevents friends from reading this history.
+     */
+    suspend fun listMyStories(
+        userId: String,
+        includeMediaUrls: Boolean = true
+    ): List<FaceVideoStoryCard> {
+        val rows = client.from("face_video_stories").select {
+            filter { eq("user_id", userId) }
+            order("created_at", Order.DESCENDING)
+        }.decodeList<FaceVideoStory>()
+        if (rows.isEmpty()) return emptyList()
+
+        val profile = getProfile(userId) ?: return emptyList()
+        return rows.map { story ->
+            val signedUrl = if (includeMediaUrls) createStoryMediaUrl(story.mediaPath) else ""
+            FaceVideoStoryCard(
+                storyId = story.id,
+                userId = userId,
+                username = profile.username,
+                displayName = profile.displayName,
+                avatarUrl = profile.avatarUrl,
+                mediaUrl = signedUrl,
+                caption = story.caption,
+                createdAt = story.createdAt,
+                expiresAt = story.expiresAt,
+                mediaPath = story.mediaPath
+            )
+        }
+    }
+
+    /** Returns only expired own stories, newest first, for the Telegram-style archive. */
+    suspend fun listMyStoryArchive(userId: String): List<FaceVideoStoryCard> {
+        val now = java.time.Instant.now()
+        return listMyStories(userId, includeMediaUrls = true).filter { story ->
+            runCatching { java.time.Instant.parse(story.expiresAt).isBefore(now) }
+                .getOrDefault(false)
+        }
+    }
+
+    /** Counts every own story, including entries that have moved into the archive. */
+    suspend fun countMyStories(userId: String): Int =
+        client.from("face_video_stories").select {
+            filter { eq("user_id", userId) }
+        }.decodeList<FaceVideoStory>().size
 
     /** Counts reactions visible to the current viewer and returns their own selection. */
     suspend fun getStoryReactionSummary(
