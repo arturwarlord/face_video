@@ -31,6 +31,8 @@ import com.facevideo.app.BuildConfig
 import com.facevideo.app.appDarkTheme
 import com.facevideo.app.appOrangeChocolateTheme
 import com.facevideo.app.releaseUpdateCheckSignal
+import com.facevideo.app.releaseUpdateCheckStatus
+import com.facevideo.app.releaseUpdateCheckInProgress
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
