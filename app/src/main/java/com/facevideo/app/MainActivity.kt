@@ -5374,13 +5374,43 @@ private fun LiveChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (editingMessage == null) {
-                        ChatChromeActionButton(
-                            onClick = { if (!isSending) imagePicker.launch("image/*") },
-                            enabled = !isSending,
-                            filled = false,
-                            size = 40.dp
-                        ) {
-                            InboxCameraGlyph(tint = InboxAccentStrong, iconSize = 22.dp)
+                        Box {
+                            ChatChromeActionButton(
+                                onClick = { showAttachmentOptions = true },
+                                enabled = !isSending,
+                                filled = false,
+                                size = 40.dp
+                            ) {
+                                ChatPaperclipGlyph(tint = InboxAccentStrong)
+                            }
+                            DropdownMenu(
+                                expanded = showAttachmentOptions,
+                                onDismissRequest = { showAttachmentOptions = false },
+                                containerColor = PanelLight
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Фото или видео", color = MainText) },
+                                    leadingIcon = {
+                                        InboxCameraGlyph(tint = InboxAccentStrong, iconSize = 20.dp)
+                                    },
+                                    enabled = !isSending,
+                                    onClick = {
+                                        showAttachmentOptions = false
+                                        imagePicker.launch("image/*")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Файл", color = MainText) },
+                                    leadingIcon = {
+                                        ChatPaperclipGlyph(tint = InboxAccentStrong)
+                                    },
+                                    enabled = !isSending,
+                                    onClick = {
+                                        showAttachmentOptions = false
+                                        documentPicker.launch(arrayOf("*/*"))
+                                    }
+                                )
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                     }
