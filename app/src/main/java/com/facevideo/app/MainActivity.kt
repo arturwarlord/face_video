@@ -10089,6 +10089,7 @@ private fun ProfileScreen(
     onOpenFriends: () -> Unit,
     onOpenGroups: () -> Unit,
     onOpenStories: () -> Unit,
+    onOpenScannedProfile: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     val cachedProfile = remember(cache, userId) { userId?.let { cache.readProfile(it, it) } }
@@ -10105,6 +10106,8 @@ private fun ProfileScreen(
     var editSection by remember(userId) { mutableStateOf(0) }
     var showDiscardChanges by remember { mutableStateOf(false) }
     var showAvatarPreview by remember { mutableStateOf(false) }
+    var showProfileQr by remember(userId) { mutableStateOf(false) }
+    var showProfileQrScanner by remember(userId) { mutableStateOf(false) }
     var showPrivacyInfo by remember { mutableStateOf(false) }
     var privacySettings by remember(userId) { mutableStateOf<FaceVideoPrivacySettings?>(null) }
     var privacyLoading by remember(userId) { mutableStateOf(false) }
@@ -10688,6 +10691,52 @@ private fun ProfileScreen(
                                 Box(Modifier.width(1.dp).height(38.dp).background(if (appOrangeChocolateTheme.value) Color(0xFF704426) else Color(0x6695A5C6)))
                                 ProfileStat("группы", groupCount?.toString() ?: "—", Modifier.weight(1f), onOpenGroups)
                             }
+                            if (userId != null) {
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.weight(1f).clickable { showProfileQr = true },
+                                        color = if (appOrangeChocolateTheme.value) Color(0xFF542B13) else PaletteSlate,
+                                        shape = RoundedCornerShape(15.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (appOrangeChocolateTheme.value) Color(0xFF96603C) else ThemeBorder
+                                        )
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            ProfileMenuGlyph("share", if (appOrangeChocolateTheme.value) Color(0xFFFFC078) else AccentSlate)
+                                            Spacer(Modifier.width(7.dp))
+                                            Text("Поделиться", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier.weight(1f).clickable { showProfileQrScanner = true },
+                                        color = if (appOrangeChocolateTheme.value) Color(0xFF542B13) else PaletteSlate,
+                                        shape = RoundedCornerShape(15.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (appOrangeChocolateTheme.value) Color(0xFF96603C) else ThemeBorder
+                                        )
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            ProfileMenuGlyph("qr", if (appOrangeChocolateTheme.value) Color(0xFFFFC078) else AccentSlate)
+                                            Spacer(Modifier.width(7.dp))
+                                            Text("Сканировать QR", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
                         }
             } else {
                 Surface(
@@ -11259,6 +11308,59 @@ private fun ProfileScreen(
             confirmButton = {
                 TextButton(onClick = { showDevicesInfo = false }) { Text("Понятно") }
             }
+        )
+    }
+
+    val ownProfile = profile
+    val profileShareLink = userId?.let(::buildAChatProfileLink)
+    if (showProfileQr && ownProfile != null && profileShareLink != null) {
+        ProfileQrDialog(
+            displayName = ownProfile.displayName.ifBlank { ownProfile.username },
+            username = ownProfile.username,
+            profileLink = profileShareLink,
+            onShare = {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "Мой профиль в A-Chat: @${ownProfile.username}\n$profileShareLink"
+                    )
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(shareIntent, "Поделиться профилем"))
+                }.onFailure {
+                    errorMessage = it.message ?: "Не удалось открыть меню отправки."
+                }
+            },
+            onCopy = {
+                runCatching {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Профиль A-Chat", profileShareLink))
+                    Toast.makeText(context, "Ссылка на профиль скопирована", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    errorMessage = it.message ?: "Не удалось скопировать ссылку."
+                }
+            },
+            onDismiss = { showProfileQr = false }
+        )
+    }
+
+    if (showProfileQrScanner) {
+        ProfileQrScannerDialog(
+            onQrScanned = { rawValue ->
+                val scannedUserId = parseAChatProfileUserId(rawValue)
+                showProfileQrScanner = false
+                if (scannedUserId != null) {
+                    onOpenScannedProfile(scannedUserId)
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Это не QR-код профиля A-Chat.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            },
+            onDismiss = { showProfileQrScanner = false }
         )
     }
 
