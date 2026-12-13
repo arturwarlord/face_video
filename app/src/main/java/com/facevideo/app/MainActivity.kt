@@ -263,6 +263,8 @@ private const val ARTURCHAT_THEME_ORANGE_KEY = "orange_chocolate_theme_enabled"
 internal val appDarkTheme = mutableStateOf(false)
 internal val appOrangeChocolateTheme = mutableStateOf(false)
 internal val releaseUpdateCheckSignal = mutableStateOf(0)
+internal val releaseUpdateCheckStatus = mutableStateOf<String?>(null)
+internal val releaseUpdateCheckInProgress = mutableStateOf(false)
 
 private val isDarkAppearance: Boolean
     get() = appDarkTheme.value || appOrangeChocolateTheme.value
@@ -9254,6 +9256,8 @@ private fun ProfileScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val profileScrollState = rememberScrollState()
+    val updateStatusText = releaseUpdateCheckStatus.value
+    val isUpdateCheckRunning = releaseUpdateCheckInProgress.value
 
     LaunchedEffect(repository, userId, cache) {
         val currentRepository = repository
@@ -9923,7 +9927,29 @@ private fun ProfileScreen(
                         subtitle = "Активные сеансы",
                         iconBackground = Color(0xFFECE8FF),
                         iconTint = Color(0xFF735BDA),
+                        showDivider = true,
                         onClick = { showDevicesInfo = true }
+                    )
+                    ProfileMenuRow(
+                        iconKind = "update",
+                        title = "Обновление приложения",
+                        subtitle = when {
+                            isUpdateCheckRunning -> "Проверяем наличие обновлений…"
+                            !updateStatusText.isNullOrBlank() -> updateStatusText
+                            else -> "Проверить доступную версию"
+                        },
+                        iconBackground = if (appOrangeChocolateTheme.value) Color(0xFFFFE5C7) else Color(0xFFE2F0FF),
+                        iconTint = when {
+                            appOrangeChocolateTheme.value -> Color(0xFF9A4F17)
+                            appDarkTheme.value -> Color(0xFF91A4FF)
+                            else -> Color(0xFF4B78D6)
+                        },
+                        onClick = {
+                            if (!releaseUpdateCheckInProgress.value) {
+                                releaseUpdateCheckStatus.value = "Проверяем наличие обновлений…"
+                                releaseUpdateCheckSignal.value += 1
+                            }
+                        }
                     )
                 }
             }
@@ -9953,7 +9979,32 @@ private fun ProfileScreen(
                 )
             }
 
-            Spacer(Modifier.height(19.dp))
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .height(1.dp)
+                    .background(ThemeBorder.copy(alpha = 0.65f))
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "A-Chat",
+                    color = Muted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Версия ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
+                    color = Muted.copy(alpha = 0.82f),
+                    fontSize = 10.sp
+                )
+            }
+            Spacer(Modifier.height(16.dp))
         } else {
             Row(
                 Modifier.fillMaxWidth(),
@@ -10752,6 +10803,15 @@ private fun ProfileMenuGlyph(kind: String, tint: Color) {
                     style = line
                 )
                 drawLine(tint, Offset(w * 0.42f, h * 0.81f), Offset(w * 0.58f, h * 0.81f), line.width, cap = StrokeCap.Round)
+            }
+            "update" -> {
+                val iconBounds = androidx.compose.ui.geometry.Size(w * 0.62f, h * 0.62f)
+                val iconOffset = Offset(w * 0.19f, h * 0.19f)
+                drawArc(tint, 42f, 286f, false, iconOffset, iconBounds, style = line)
+                drawLine(tint, Offset(w * 0.72f, h * 0.12f), Offset(w * 0.88f, h * 0.15f), line.width, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.88f, h * 0.15f), Offset(w * 0.83f, h * 0.31f), line.width, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.28f, h * 0.88f), Offset(w * 0.12f, h * 0.85f), line.width, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.12f, h * 0.85f), Offset(w * 0.17f, h * 0.69f), line.width, cap = StrokeCap.Round)
             }
             "support" -> {
                 drawCircle(tint, radius = w * 0.39f, center = Offset(w * 0.5f, h * 0.5f), style = line)
