@@ -2858,6 +2858,227 @@ private fun decodeCachedImage(
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
+private fun formatStoryArchiveDate(value: String): String = runCatching {
+    SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(
+        Date.from(Instant.parse(value))
+    )
+}.getOrDefault("")
+
+@Composable
+private fun StoryArchiveScreen(
+    currentUserId: String,
+    repository: SupabaseChatRepository,
+    onOpenStory: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    var stories by remember(currentUserId) { mutableStateOf<List<FaceVideoStoryCard>>(emptyList()) }
+    var isLoading by remember(currentUserId) { mutableStateOf(true) }
+    var errorMessage by remember(currentUserId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(repository, currentUserId) {
+        isLoading = true
+        errorMessage = null
+        runCatching {
+            repository.listMyStoryArchive(currentUserId)
+        }.onSuccess { archive ->
+            stories = archive
+        }.onFailure { error ->
+            errorMessage = error.message ?: "Не удалось загрузить архив историй."
+            android.util.Log.w("ArturChatStories", "Could not load story archive", error)
+        }
+        isLoading = false
+    }
+
+    val rows = remember(stories) { stories.chunked(3) }
+
+    Column(
+        Modifier.fillMaxSize()
+            .arturChatGradientBackground()
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(42.dp).clickable(onClick = onBack),
+                shape = CircleShape,
+                color = Panel,
+                border = BorderStroke(1.dp, ThemeBorder)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("‹", color = AccentSlate, fontSize = 29.sp, modifier = Modifier.padding(bottom = 3.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Архив историй",
+                    color = MainText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Твои истории после 24 часов",
+                    color = Muted,
+                    fontSize = 11.sp
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = PanelLight,
+                border = BorderStroke(1.dp, ThemeBorder)
+            ) {
+                Text(
+                    stories.size.toString(),
+                    color = AccentSlate,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(15.dp))
+        Box(
+            Modifier.fillMaxWidth().height(1.dp).background(ThemeBorder.copy(alpha = 0.75f))
+        )
+        Spacer(Modifier.height(13.dp))
+
+        when {
+            isLoading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = AccentSlate,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(25.dp)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("Загружаем архив…", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+            errorMessage != null && stories.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(25.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(errorMessage.orEmpty(), color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            stories.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 25.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier.size(76.dp)
+                                .clip(CircleShape)
+                                .background(PanelLight)
+                                .border(1.dp, ThemeBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("◷", color = AccentSlate, fontSize = 34.sp)
+                        }
+                        Spacer(Modifier.height(15.dp))
+                        Text(
+                            "Архив пока пуст",
+                            color = MainText,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Опубликованные истории автоматически появятся здесь после завершения 24 часов. Они будут доступны только тебе.",
+                            color = Muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
+            else -> {
+                Text(
+                    "СОХРАНЁННЫЕ ИСТОРИИ",
+                    color = Muted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp
+                )
+                Spacer(Modifier.height(9.dp))
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(rows, key = { row -> row.first().storyId }) { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            row.forEach { story ->
+                                Column(Modifier.weight(1f)) {
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .aspectRatio(0.73f)
+                                            .clip(RoundedCornerShape(15.dp))
+                                            .border(1.dp, ThemeBorder, RoundedCornerShape(15.dp))
+                                            .clickable { onOpenStory(story.storyId) }
+                                    ) {
+                                        StoryImage(
+                                            story = story,
+                                            viewerUserId = currentUserId,
+                                            modifier = Modifier.fillMaxSize(),
+                                            mediaCacheKind = "story_archive"
+                                        )
+                                        Box(
+                                            Modifier.align(Alignment.BottomStart)
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, Color(0xD9000000))
+                                                    )
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                formatStoryArchiveDate(story.createdAt),
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (story.caption.isNotBlank()) {
+                                        Spacer(Modifier.height(5.dp))
+                                        Text(
+                                            story.caption,
+                                            color = Muted,
+                                            fontSize = 10.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            repeat((3 - row.size).coerceAtLeast(0)) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun StoryViewerScreen(
     storyOwnerId: String,
