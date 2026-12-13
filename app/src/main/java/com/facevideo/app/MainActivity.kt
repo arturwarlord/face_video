@@ -4290,6 +4290,8 @@ private fun LiveChatScreen(
         if (isSending) return
         isSending = true
         showVideoNoteRecorder = false
+        autoStartVideoNote = false
+        videoNoteAutoStartRequested = false
         errorMessage = null
         scope.launch {
             var stage = "Подготовка видеосообщения"
@@ -11533,10 +11535,16 @@ private fun ChatChromeActionButton(
                     else -> Modifier.background(ThemeSurface.copy(alpha = if (isDarkAppearance) 0.46f else 0.30f))
                 }
             )
-            .combinedClickable(
-                enabled = enabled,
-                onClick = onClick,
-                onLongClick = onLongClick
+            .then(
+                if (onLongClick == null) {
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(
+                        enabled = enabled,
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
