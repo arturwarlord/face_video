@@ -1186,7 +1186,7 @@ private fun FaceVideoApp(
                     it.chatId != currentOpenedLiveChatId &&
                     it.chatId !in currentMutedChatIds
             }
-            val notificationSenderNames = notificationMessages
+            val notificationSenderProfiles = notificationMessages
                 .map { it.senderId }
                 .distinct()
                 .mapNotNull { senderId ->
@@ -1197,27 +1197,31 @@ private fun FaceVideoApp(
                     } catch (error: Exception) {
                         android.util.Log.w(
                             "ArturChatNotifications",
-                            "Could not resolve notification sender name.",
+                            "Could not resolve notification sender profile.",
                             error
                         )
                         null
                     }
                     profile?.let {
-                        senderId to (it.displayName.trim().ifBlank { it.username })
+                        senderId to (
+                            (it.displayName.trim().ifBlank { it.username }) to it.avatarUrl
+                        )
                     }
                 }
                 .toMap()
 
             notificationMessages.forEach { message ->
+                val senderProfile = notificationSenderProfiles[message.senderId]
                 appNotifications.showMessage(
                     notificationId = message.id,
-                    title = notificationSenderNames[message.senderId]
+                    title = senderProfile?.first
                         ?: chatTitles[message.chatId]
                         ?: "Новое сообщение",
                     body = message.body,
                     chatId = message.chatId,
                     senderId = message.senderId,
-                    createdAt = message.createdAt
+                    createdAt = message.createdAt,
+                    senderAvatarUrl = senderProfile?.second
                 )
             }
 

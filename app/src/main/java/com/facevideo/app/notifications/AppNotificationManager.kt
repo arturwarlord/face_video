@@ -11,6 +11,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import com.facevideo.app.data.ArturChatImageCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -52,7 +63,8 @@ private data class StoredNotificationMessage(
     val senderName: String,
     val senderId: String,
     val body: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val senderAvatarUrl: String? = null
 )
 
 
@@ -64,6 +76,8 @@ private data class StoredNotificationMessage(
 class AppNotificationManager(context: Context) {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(NotificationManager::class.java)
+    private val avatarImageCache = ArturChatImageCache(appContext)
+    private val avatarRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var incomingRingtonePlayer: MediaPlayer? = null
     @Volatile private var incomingCallVibrator: Vibrator? = null
 
@@ -100,6 +114,7 @@ class AppNotificationManager(context: Context) {
         releaseUrl: String? = null,
         chatId: String? = null,
         senderId: String? = null,
+        senderAvatarUrl: String? = null,
         createdAt: String? = null
     ) {
         if (
@@ -121,6 +136,7 @@ class AppNotificationManager(context: Context) {
                 body = body,
                 chatId = chatId,
                 senderId = senderId,
+                senderAvatarUrl = senderAvatarUrl,
                 createdAt = createdAt
             )
             return
@@ -334,7 +350,8 @@ class AppNotificationManager(context: Context) {
         body: String,
         chatId: String,
         senderId: String,
-        createdAt: String? = null
+        createdAt: String? = null,
+        senderAvatarUrl: String? = null
     ) {
         if (
             Build.VERSION.SDK_INT >= 33 &&
@@ -349,6 +366,7 @@ class AppNotificationManager(context: Context) {
             body = body,
             chatId = chatId,
             senderId = senderId,
+            senderAvatarUrl = senderAvatarUrl,
             createdAt = createdAt
         )
     }
@@ -364,6 +382,7 @@ class AppNotificationManager(context: Context) {
         body: String,
         chatId: String,
         senderId: String?,
+        senderAvatarUrl: String?,
         createdAt: String?
     ) {
         if (chatId.isBlank()) return
@@ -375,24 +394,143 @@ class AppNotificationManager(context: Context) {
             senderName = senderName.ifBlank { "Новое сообщение" },
             senderId = senderId.orEmpty(),
             body = body.take(1000),
-            timestamp = parseNotificationTimestamp(createdAt) ?: System.currentTimeMillis()
+            timestamp = parseNotificationTimestamp(createdAt) ?: System.currentTimeMillis(),
+            senderAvatarUrl = senderAvatarUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
         )
         val history = appendMessageToHistory(chatId, message)
-        val conversationKey = conversationNotificationKey(chatId)
-
-        // On upgrade, clear already-visible per-message cards once. Subsequent
-        // notifications are represented by one stable child per conversation.
+        // On upgrade, clear already-visible per-message cards created by old versions.
         clearLegacyMessageNotificationsOnce()
         history.forEach { oldMessage ->
             manager.cancel(oldMessage.eventId.hashCode())
         }
 
+        // Post immediately; download/decoding happens off the UI and FCM callback threads.
+        postConversationNotification(chatId, history, emptyMap(), onlyAlertOnce = false)
+        if (history.any { !it.senderAvatarUrl.isNullOrBlank() }) {
+            refreshConversationNotificationAvatars(chatId)
+        }
+    }
+
+    private fun refreshConversationNotificationAvatars(chatId: String) {
+        avatarRefreshScope.launch {
+            val avatars = LinkedHashMap<String, Bitmap>()
+            val initialHistory = loadMessageHistory(chatId)
+            latestAvatarMessages(initialHistory).forEach { item ->
+                loadNotificationAvatar(item)?.let { avatars[item.senderId] = it }
+            }
+
+            // A second message can arrive while images are downloading. Include
+            // any newly added sender before updating the single conversation card.
+            val latestHistory = loadMessageHistory(chatId)
+            latestAvatarMessages(latestHistory)
+                .filterNot { it.senderId in avatars }
+                .forEach { item ->
+                    loadNotificationAvatar(item)?.let { avatars[item.senderId] = it }
+                }
+
+            if (avatars.isNotEmpty() && latestHistory.isNotEmpty()) {
+                postConversationNotification(
+                    chatId = chatId,
+                    history = latestHistory,
+                    avatarsBySenderId = avatars,
+                    onlyAlertOnce = true
+                )
+            }
+        }
+    }
+
+    private fun latestAvatarMessages(
+        history: List<StoredNotificationMessage>
+    ): List<StoredNotificationMessage> {
+        val seen = mutableSetOf<String>()
+        return history.asReversed().filter { item ->
+            item.senderId.isNotBlank() &&
+                !item.senderAvatarUrl.isNullOrBlank() &&
+                seen.add(item.senderId)
+        }
+    }
+
+    /**
+     * Uses the existing private avatar cache. Supabase avatar URLs are public
+     * profile-image URLs; cache keys are scoped to sender IDs and refreshed
+     * when the versioned URL changes.
+     */
+    private fun loadNotificationAvatar(item: StoredNotificationMessage): Bitmap? {
+        val sourceUrl = item.senderAvatarUrl
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: return null
+        if (item.senderId.isBlank()) return null
+
+        val bytes = runCatching {
+            avatarImageCache.fetchAndStore(
+                kind = "notification_avatars",
+                ownerId = item.senderId,
+                mediaId = "profile",
+                sourceUrl = sourceUrl,
+                freshnessMillis = AVATAR_CACHE_FRESHNESS_MS,
+                refreshWhenSourceChanges = true
+            )
+        }.onFailure {
+            android.util.Log.w(TAG, "Could not load sender avatar for notification.", it)
+        }.getOrNull() ?: return null
+
+        return createCircularAvatar(bytes)
+    }
+
+    private fun createCircularAvatar(bytes: ByteArray): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > AVATAR_BITMAP_SIZE * 2 ||
+            bounds.outHeight / sampleSize > AVATAR_BITMAP_SIZE * 2
+        ) {
+            sampleSize *= 2
+        }
+        val source = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        ) ?: return@runCatching null
+
+        val size = AVATAR_BITMAP_SIZE
+        val scale = maxOf(size.toFloat() / source.width, size.toFloat() / source.height)
+        val width = source.width * scale
+        val height = source.height * scale
+        val left = (size - width) / 2f
+        val top = (size - height) / 2f
+        val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val path = Path().apply {
+            addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawBitmap(source, null, RectF(left, top, left + width, top + height), paint)
+        canvas.restore()
+        source.recycle()
+        result
+    }.onFailure {
+        android.util.Log.w(TAG, "Could not decode sender avatar for notification.", it)
+    }.getOrNull()
+
+    private fun postConversationNotification(
+        chatId: String,
+        history: List<StoredNotificationMessage>,
+        avatarsBySenderId: Map<String, Bitmap>,
+        onlyAlertOnce: Boolean
+    ) {
+        val latestMessage = history.lastOrNull() ?: return
+        val conversationKey = conversationNotificationKey(chatId)
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MessageNotificationIntents.EXTRA_CHAT_ID, chatId)
-            putExtra(MessageNotificationIntents.EXTRA_SENDER_ID, senderId)
+            putExtra(MessageNotificationIntents.EXTRA_SENDER_ID, latestMessage.senderId)
         }
         val pendingIntent = PendingIntent.getActivity(
             appContext,
@@ -403,7 +541,23 @@ class AppNotificationManager(context: Context) {
 
         val messagingStyle = Notification.MessagingStyle("Вы")
         history.forEach { item ->
-            messagingStyle.addMessage(item.body, item.timestamp, item.senderName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val personBuilder = Person.Builder()
+                    .setName(item.senderName)
+                    .setKey(item.senderId)
+                avatarsBySenderId[item.senderId]?.let { bitmap ->
+                    personBuilder.setIcon(Icon.createWithBitmap(bitmap))
+                }
+                messagingStyle.addMessage(
+                    Notification.MessagingStyle.Message(
+                        item.body,
+                        item.timestamp,
+                        personBuilder.build()
+                    )
+                )
+            } else {
+                messagingStyle.addMessage(item.body, item.timestamp, item.senderName)
+            }
         }
 
         val appearance = appContext.getSharedPreferences("arturchat_appearance", Context.MODE_PRIVATE)
@@ -413,25 +567,28 @@ class AppNotificationManager(context: Context) {
             else -> 0xFF5266D8.toInt()
         }
 
-        val notification = Notification.Builder(appContext, MESSAGE_CHANNEL_ID)
+        val notificationBuilder = Notification.Builder(appContext, MESSAGE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(notificationAccent)
-            .setWhen(message.timestamp)
+            .setWhen(latestMessage.timestamp)
             .setShowWhen(true)
-            .setContentTitle(message.senderName)
-            .setContentText(message.body.take(140))
+            .setContentTitle(latestMessage.senderName)
+            .setContentText(latestMessage.body.take(140))
             .setStyle(messagingStyle)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setGroup(MESSAGE_NOTIFICATION_GROUP)
             .setNumber(history.size)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
             .addAction(messageReplyAction(conversationKey, chatId))
-            .build()
 
-        manager.notify(conversationKey.hashCode(), notification)
+        avatarsBySenderId[latestMessage.senderId]?.let { bitmap ->
+            notificationBuilder.setLargeIcon(bitmap)
+        }
+        manager.notify(conversationKey.hashCode(), notificationBuilder.build())
     }
 
     /** Updates the conversation card while keeping inline reply available after a send error. */
@@ -497,8 +654,21 @@ class AppNotificationManager(context: Context) {
         if (history.none { it.eventId == message.eventId }) {
             history.add(message)
         }
-        val recent = history.sortedBy { it.timestamp }
+
+        val avatarBySenderId = history.mapNotNull { item ->
+            item.senderAvatarUrl?.takeIf { it.isNotBlank() }?.let { item.senderId to it }
+        }.toMap()
+        val recent = history
+            .map { item ->
+                if (item.senderAvatarUrl.isNullOrBlank()) {
+                    item.copy(senderAvatarUrl = avatarBySenderId[item.senderId])
+                } else {
+                    item
+                }
+            }
+            .sortedBy { it.timestamp }
             .takeLast(MAX_NOTIFICATION_HISTORY_MESSAGES)
+
         val array = JSONArray()
         recent.forEach { item ->
             array.put(
@@ -508,6 +678,7 @@ class AppNotificationManager(context: Context) {
                     .put("senderId", item.senderId)
                     .put("body", item.body)
                     .put("timestamp", item.timestamp)
+                    .put("senderAvatarUrl", item.senderAvatarUrl ?: JSONObject.NULL)
             )
         }
         preferences.edit().putString("history:$chatId", array.toString()).apply()
@@ -527,7 +698,9 @@ class AppNotificationManager(context: Context) {
                             senderName = item.optString("senderName", "Новое сообщение"),
                             senderId = item.optString("senderId"),
                             body = item.optString("body"),
-                            timestamp = item.optLong("timestamp")
+                            timestamp = item.optLong("timestamp"),
+                            senderAvatarUrl = item.optString("senderAvatarUrl")
+                                .takeIf { it.isNotBlank() && it != "null" }
                         )
                     )
                 }
@@ -658,6 +831,8 @@ class AppNotificationManager(context: Context) {
         const val MESSAGE_NOTIFICATION_GROUP = "com.facevideo.app.MESSAGE_NOTIFICATIONS"
         const val MESSAGE_HISTORY_PREFERENCES = "arturchat_message_notification_history"
         const val MAX_NOTIFICATION_HISTORY_MESSAGES = 8
+        const val AVATAR_BITMAP_SIZE = 112
+        const val AVATAR_CACHE_FRESHNESS_MS = 12L * 60L * 60L * 1000L
         const val KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED = "legacy_message_notifications_cleared"
         val MESSAGE_HISTORY_LOCK = Any()
         const val UNREAD_BADGE_NOTIFICATION_ID = 0x0A7C0
