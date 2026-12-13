@@ -5404,7 +5404,7 @@ private fun LiveChatScreen(
                                 containerColor = PanelLight
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Фото или видео", color = MainText) },
+                                    text = { Text("Фото", color = MainText) },
                                     leadingIcon = {
                                         InboxCameraGlyph(tint = InboxAccentStrong, iconSize = 20.dp)
                                     },
