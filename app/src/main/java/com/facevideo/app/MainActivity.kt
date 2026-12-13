@@ -7348,8 +7348,6 @@ private fun MessageBubble(
     val isVoiceAttachment = message.attachmentMimeType?.startsWith("audio/") == true && attachmentPath != null
     val isVideoNoteAttachment = message.attachmentMimeType == "video/mp4" && attachmentPath != null
     val isImageAttachment = message.attachmentMimeType?.startsWith("image/") == true && attachmentPath != null
-    val isDocumentAttachment = attachmentPath != null &&
-        !isVoiceAttachment && !isVideoNoteAttachment && !isImageAttachment
     val hasImageCaption = isImageAttachment &&
         messageText.isNotBlank() && !messageText.equals("[Фото]", ignoreCase = true)
     val bubbleShape = RoundedCornerShape(
