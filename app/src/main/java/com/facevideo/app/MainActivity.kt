@@ -11764,6 +11764,40 @@ private fun ProfileMenuGlyph(kind: String, tint: Color) {
                 drawPath(pencil, tint, style = line)
                 drawLine(tint, Offset(w * 0.60f, h * 0.36f), Offset(w * 0.72f, h * 0.48f), line.width, cap = StrokeCap.Round)
             }
+            "share" -> {
+                val first = Offset(w * 0.28f, h * 0.50f)
+                val second = Offset(w * 0.73f, h * 0.25f)
+                val third = Offset(w * 0.73f, h * 0.75f)
+                drawLine(tint, first, second, line.width, cap = StrokeCap.Round)
+                drawLine(tint, first, third, line.width, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.13f, center = first)
+                drawCircle(tint, radius = w * 0.13f, center = second)
+                drawCircle(tint, radius = w * 0.13f, center = third)
+            }
+            "qr" -> {
+                fun finder(x: Float, y: Float) {
+                    drawRoundRect(
+                        tint,
+                        topLeft = Offset(x, y),
+                        size = androidx.compose.ui.geometry.Size(w * 0.30f, h * 0.30f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.04f),
+                        style = line
+                    )
+                    drawRoundRect(
+                        tint,
+                        topLeft = Offset(x + w * 0.09f, y + h * 0.09f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.12f, h * 0.12f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.02f)
+                    )
+                }
+                finder(w * 0.08f, h * 0.08f)
+                finder(w * 0.62f, h * 0.08f)
+                finder(w * 0.08f, h * 0.62f)
+                drawRect(tint, topLeft = Offset(w * 0.58f, h * 0.58f), size = androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.11f))
+                drawRect(tint, topLeft = Offset(w * 0.76f, h * 0.58f), size = androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.14f))
+                drawRect(tint, topLeft = Offset(w * 0.58f, h * 0.78f), size = androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.11f))
+                drawRect(tint, topLeft = Offset(w * 0.78f, h * 0.82f), size = androidx.compose.ui.geometry.Size(w * 0.10f, h * 0.10f))
+            }
             "device" -> {
                 drawRoundRect(
                     tint,
