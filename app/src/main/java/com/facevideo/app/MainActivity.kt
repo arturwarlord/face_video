@@ -4268,6 +4268,81 @@ private fun LiveChatScreen(
         if (uri != null) sendImage(uri)
     }
 
+    fun sendFile(uri: Uri) {
+        if (isSending) return
+        scope.launch {
+            isSending = true
+            errorMessage = null
+            var stage = "Чтение выбранного файла"
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    prepareChatFile(context, uri)
+                }
+                stage = "Загрузка файла в защищённое хранилище"
+                val path = repository.uploadChatFile(
+                    chatId = chat.id,
+                    senderId = userId,
+                    bytes = prepared.bytes,
+                    mimeType = prepared.mimeType,
+                    fileName = prepared.fileName
+                )
+                stage = "Сохранение файла в переписке"
+                val persistedMessage = repository.sendFileAttachment(
+                    chatId = chat.id,
+                    filePath = path,
+                    mimeType = prepared.mimeType,
+                    fileName = prepared.fileName,
+                    fileSize = prepared.bytes.size.toLong(),
+                    replyToMessageId = replyingTo?.id,
+                    topicId = activeTopicId
+                )
+                locallySentMessages = mergeChatMessageSnapshots(
+                    locallySentMessages,
+                    listOf(persistedMessage)
+                )
+                replyingTo = null
+                Toast.makeText(context, "Файл отправлен", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                android.util.Log.e("ArturChatMedia", "File send failed at stage: $stage", error)
+                errorMessage = "$stage: ${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                isSending = false
+            }
+        }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) sendFile(uri)
+    }
+
+    val fileSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val pending = pendingAttachmentDownload
+        pendingAttachmentDownload = null
+        if (uri != null && pending != null) {
+            scope.launch {
+                runCatching {
+                    val bytes = withContext(Dispatchers.IO) {
+                        repository.downloadChatAttachment(pending.path)
+                    }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.write(bytes)
+                        } ?: throw IllegalStateException("Не удалось сохранить выбранный файл.")
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "Файл сохранён", Toast.LENGTH_SHORT).show()
+                }.onFailure { error ->
+                    errorMessage = error.message ?: "Не удалось скачать файл."
+                    android.util.Log.w("ArturChatMedia", "Attachment download failed", error)
+                }
+            }
+        }
+    }
+
     fun startVoiceRecording() {
         if (isSending || isVoiceRecording) return
         try {
