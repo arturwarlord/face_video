@@ -7202,6 +7202,107 @@ private fun formatChatDateDivider(
     }
 }
 
+private fun formatChatAttachmentSize(bytes: Long?): String {
+    val safeBytes = bytes?.coerceAtLeast(0L) ?: return "Файл"
+    return when {
+        safeBytes < 1024L -> safeBytes.toString() + " Б"
+        safeBytes < 1024L * 1024L -> (safeBytes / 1024L).toString() + " КБ"
+        else -> String.format(Locale.getDefault(), "%.1f МБ", safeBytes / (1024.0 * 1024.0))
+    }
+}
+
+@Composable
+private fun ChatDocumentAttachment(
+    fileName: String,
+    fileSizeBytes: Long?,
+    onClick: (() -> Unit)?
+) {
+    val cardBackground = when {
+        appOrangeChocolateTheme.value -> Color(0xFF44230F)
+        appDarkTheme.value -> Color(0xFF202D40)
+        else -> Color(0xFFF4F7FF)
+    }
+    val cardBorder = when {
+        appOrangeChocolateTheme.value -> Color(0xFF80502F)
+        appDarkTheme.value -> Color(0xFF40536E)
+        else -> Color(0xFFD8E1F2)
+    }
+    val accent = when {
+        appOrangeChocolateTheme.value -> Color(0xFFFFB45C)
+        appDarkTheme.value -> Color(0xFF9BC8FF)
+        else -> Color(0xFF526FE0)
+    }
+    val titleColor = when {
+        appOrangeChocolateTheme.value -> Color(0xFFFFE3C0)
+        appDarkTheme.value -> Color(0xFFE7F0FC)
+        else -> MainText
+    }
+    val detailColor = when {
+        appOrangeChocolateTheme.value -> Color(0xFFD9B798)
+        appDarkTheme.value -> Color(0xFFA8B9CF)
+        else -> Muted
+    }
+    val extension = fileName.substringAfterLast('.', "FILE")
+        .uppercase(Locale.getDefault())
+        .take(5)
+        .ifBlank { "FILE" }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(
+            enabled = onClick != null,
+            onClick = { onClick?.invoke() }
+        ),
+        color = cardBackground,
+        shape = RoundedCornerShape(13.dp),
+        border = BorderStroke(1.dp, cardBorder),
+        shadowElevation = 1.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(39.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    extension,
+                    color = accent,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    fileName,
+                    color = titleColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    formatChatAttachmentSize(fileSizeBytes),
+                    color = detailColor,
+                    fontSize = 10.sp
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "↓",
+                color = accent,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
 @Composable
 private fun MessageBubble(
     message: ChatMessage,
