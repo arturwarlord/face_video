@@ -2778,14 +2778,15 @@ private fun StoryImage(
     viewerUserId: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    fillWithBlurredCopy: Boolean = false
+    fillWithBlurredCopy: Boolean = false,
+    mediaCacheKind: String = "stories"
 ) {
     val context = LocalContext.current
     val mediaCache = remember(context) { ArturChatImageCache(context) }
-    var bitmap by remember(viewerUserId, story.storyId) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(viewerUserId, story.storyId, story.mediaUrl) {
+    var bitmap by remember(viewerUserId, story.storyId, mediaCacheKind) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(viewerUserId, story.storyId, story.mediaUrl, mediaCacheKind) {
         val cachedBytes = withContext(Dispatchers.IO) {
-            mediaCache.readBytes("stories", viewerUserId, story.storyId)
+            mediaCache.readBytes(mediaCacheKind, viewerUserId, story.storyId)
         }
         bitmap = cachedBytes?.let { decodeCachedImage(it, 1800) }
 
@@ -2793,7 +2794,7 @@ private fun StoryImage(
             val refreshedBytes = withContext(Dispatchers.IO) {
                 runCatching {
                     mediaCache.fetchAndStore(
-                        kind = "stories",
+                        kind = mediaCacheKind,
                         ownerId = viewerUserId,
                         mediaId = story.storyId,
                         sourceUrl = story.mediaUrl,
@@ -2863,15 +2864,18 @@ private fun StoryViewerScreen(
     currentUserId: String,
     repository: SupabaseChatRepository,
     cache: ArturChatLocalCache,
+    archiveMode: Boolean = false,
+    initialStoryId: String? = null,
     onBack: () -> Unit
 ) {
-    val cachedStories = remember(cache, currentUserId, storyOwnerId) {
-        cache.readStories(currentUserId).filter { it.userId == storyOwnerId }.sortedBy { it.createdAt }
+    val cachedStories = remember(cache, currentUserId, storyOwnerId, archiveMode) {
+        if (archiveMode) emptyList()
+        else cache.readStories(currentUserId).filter { it.userId == storyOwnerId }.sortedBy { it.createdAt }
     }
-    var stories by remember(storyOwnerId, currentUserId, cache) { mutableStateOf(cachedStories) }
-    var index by remember(storyOwnerId) { mutableStateOf(0) }
-    var isLoading by remember(storyOwnerId, cache, currentUserId) {
-        mutableStateOf(!cache.hasStoriesSnapshot(currentUserId))
+    var stories by remember(storyOwnerId, currentUserId, cache, archiveMode) { mutableStateOf(cachedStories) }
+    var index by remember(storyOwnerId, archiveMode, initialStoryId) { mutableStateOf(0) }
+    var isLoading by remember(storyOwnerId, cache, currentUserId, archiveMode) {
+        mutableStateOf(archiveMode || !cache.hasStoriesSnapshot(currentUserId))
     }
     var errorMessage by remember(storyOwnerId) { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -2881,17 +2885,27 @@ private fun StoryViewerScreen(
     val context = LocalContext.current
     val mediaCache = remember(context) { ArturChatImageCache(context) }
 
-    LaunchedEffect(repository, storyOwnerId, currentUserId, cache) {
-        isLoading = !cache.hasStoriesSnapshot(currentUserId)
+    LaunchedEffect(repository, storyOwnerId, currentUserId, cache, archiveMode, initialStoryId) {
+        isLoading = archiveMode || !cache.hasStoriesSnapshot(currentUserId)
         runCatching {
-            val ownerStories = repository.listVisibleStories(storyOwnerId = storyOwnerId)
+            val ownerStories = if (archiveMode && storyOwnerId == currentUserId) {
+                repository.listMyStoryArchive(currentUserId)
+            } else {
+                repository.listVisibleStories(storyOwnerId = storyOwnerId)
+            }
             stories = ownerStories.sortedBy { it.createdAt }
-            index = 0
+            index = if (archiveMode && initialStoryId != null) {
+                stories.indexOfFirst { it.storyId == initialStoryId }.coerceAtLeast(0)
+            } else {
+                0
+            }
             errorMessage = null
-            withContext(Dispatchers.IO) {
-                val otherCachedStories = cache.readStories(currentUserId)
-                    .filterNot { it.userId == storyOwnerId }
-                cache.saveStories(currentUserId, otherCachedStories + ownerStories)
+            if (!archiveMode) {
+                withContext(Dispatchers.IO) {
+                    val otherCachedStories = cache.readStories(currentUserId)
+                        .filterNot { it.userId == storyOwnerId }
+                    cache.saveStories(currentUserId, otherCachedStories + ownerStories)
+                }
             }
         }.onFailure {
             errorMessage = it.message ?: "Не удалось загрузить историю."
@@ -3026,7 +3040,8 @@ private fun StoryViewerScreen(
                         viewerUserId = currentUserId,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
-                        fillWithBlurredCopy = true
+                        fillWithBlurredCopy = true,
+                        mediaCacheKind = if (archiveMode) "story_archive" else "stories"
                     )
                 }
             }
