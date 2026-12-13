@@ -1019,6 +1019,9 @@ private fun FaceVideoApp(
     var openedStoriesUserId by remember(userId, initialNavigationState) {
         mutableStateOf(initialNavigationState.storiesUserId)
     }
+    var openedStoryArchive by remember(userId) { mutableStateOf(false) }
+    var openedArchiveStoryViewer by remember(userId) { mutableStateOf(false) }
+    var archiveInitialStoryId by remember(userId) { mutableStateOf<String?>(null) }
 
     fun setOpenedLiveChat(chat: FaceVideoChatSummary?) {
         openedLiveChat = chat
@@ -1037,6 +1040,8 @@ private fun FaceVideoApp(
 
     fun openProfileById(targetUserId: String) {
         openedStoriesUserId = null
+        openedStoryArchive = false
+        openedArchiveStoryViewer = false
         setOpenedLiveChat(null)
         setOpenedDemoChat(null)
         if (targetUserId == userId) {
@@ -1662,6 +1667,7 @@ private fun FaceVideoApp(
         enabled = (activeCall != null && showActiveCallScreen) ||
             openedProfileUserId != null ||
             openedStoriesUserId != null ||
+            openedStoryArchive ||
             openedLiveChatId != null ||
             openedChat != null
     ) {
@@ -1672,7 +1678,14 @@ private fun FaceVideoApp(
                 if (!enteredPip) showActiveCallScreen = false
             }
             openedProfileUserId != null -> openedProfileUserId = null
-            openedStoriesUserId != null -> openedStoriesUserId = null
+            openedStoriesUserId != null -> {
+                openedStoriesUserId = null
+                if (openedArchiveStoryViewer) {
+                    openedArchiveStoryViewer = false
+                    openedStoryArchive = true
+                }
+            }
+            openedStoryArchive -> openedStoryArchive = false
             openedLiveChatId != null -> setOpenedLiveChat(null)
             openedChat != null -> setOpenedDemoChat(null)
         }
@@ -1907,13 +1920,33 @@ private fun FaceVideoApp(
                     onEnd = { finishCall() }
                 )
             }
+        } else if (openedStoryArchive && liveRepository != null && userId != null) {
+            StoryArchiveScreen(
+                currentUserId = userId,
+                repository = liveRepository,
+                onOpenStory = { storyId ->
+                    archiveInitialStoryId = storyId
+                    openedStoryArchive = false
+                    openedArchiveStoryViewer = true
+                    openedStoriesUserId = userId
+                },
+                onBack = { openedStoryArchive = false }
+            )
         } else if (openedStoriesUserId != null && liveRepository != null && userId != null) {
             StoryViewerScreen(
                 storyOwnerId = openedStoriesUserId!!,
                 currentUserId = userId,
                 repository = liveRepository,
                 cache = localCache,
-                onBack = { openedStoriesUserId = null }
+                archiveMode = openedArchiveStoryViewer,
+                initialStoryId = archiveInitialStoryId,
+                onBack = {
+                    openedStoriesUserId = null
+                    if (openedArchiveStoryViewer) {
+                        openedArchiveStoryViewer = false
+                        openedStoryArchive = true
+                    }
+                }
             )
         } else if (openedProfileUserId != null && liveRepository != null && userId != null) {
             UserProfileScreen(
@@ -1923,7 +1956,10 @@ private fun FaceVideoApp(
                 cache = localCache,
                 onlineUserIds = onlineUserIds,
                 onBack = { openedProfileUserId = null },
-                onOpenStories = { openedStoriesUserId = openedProfileUserId!! },
+                onOpenStories = {
+                    openedArchiveStoryViewer = false
+                    openedStoriesUserId = openedProfileUserId!!
+                },
                 onOpenChat = { chat ->
                     openedProfileUserId = null
                     setOpenedLiveChat(chat)
@@ -2000,7 +2036,10 @@ private fun FaceVideoApp(
                                     userId = userId,
                                     unreadSummaries = unreadSummaries,
                                     onOpenChat = { setOpenedLiveChat(it) },
-                                    onOpenStories = { openedStoriesUserId = it },
+                                    onOpenStories = {
+                                        openedArchiveStoryViewer = false
+                                        openedStoriesUserId = it
+                                    },
                                     mutedChatIds = mutedChatIds,
                                     onNotificationMuteChanged = { chatId, muted ->
                                         mutedChatIds = if (muted) mutedChatIds + chatId
@@ -2060,7 +2099,7 @@ private fun FaceVideoApp(
                             cache = localCache,
                             onOpenFriends = { selectedTab = MainTab.CONTACTS },
                             onOpenGroups = { selectedTab = MainTab.GROUPS },
-                            onOpenStories = { if (userId != null) openedStoriesUserId = userId },
+                            onOpenStories = { if (userId != null) openedStoryArchive = true },
                             onOpenScannedProfile = ::openProfileById,
                             onSignOut = {
                                 val currentUserId = userId
