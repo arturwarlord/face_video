@@ -7298,7 +7298,6 @@ private fun MessageBubble(
                     }
                 }
             }
-            }
                 if (reactions.isNotEmpty()) {
                     // Absolute overlay: matchParentSize does not contribute to the
                     // measured bubble size, so adding a reaction cannot stretch it.
@@ -7306,6 +7305,7 @@ private fun MessageBubble(
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
+                                .padding(start = 5.dp, bottom = 2.dp)
                                 .offset(y = (-2).dp)
                                 .zIndex(1f),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
