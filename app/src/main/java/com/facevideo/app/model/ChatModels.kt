@@ -29,6 +29,8 @@ data class ChatMessage(
     val forwardedFromName: String? = null,
     val isDeleted: Boolean = false,
     val attachmentMimeType: String? = null,
+    val attachmentFileName: String? = null,
+    val attachmentSize: Long? = null,
     val attachmentDurationMs: Long? = null,
     val attachmentWaveform: List<Int>? = null,
     val isEdited: Boolean = false
