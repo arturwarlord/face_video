@@ -12220,6 +12220,20 @@ private fun UserProfileScreen(
         }
     }
 
+    fun openDirectChat() {
+        if (isBusy || userId == currentUserId) return
+        scope.launch {
+            isBusy = true
+            runCatching { repository.getOrCreateDirectChat(userId, currentUserId) }
+                .onSuccess { chat ->
+                    if (chat != null) onOpenChat(chat)
+                    else errorMessage = "Не удалось открыть переписку."
+                }
+                .onFailure { errorMessage = it.message ?: "Не удалось открыть переписку." }
+            isBusy = false
+        }
+    }
+
     Column(Modifier.fillMaxSize().arturChatGradientBackground().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("‹ Назад", color = AccentSlate, fontSize = 16.sp, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
         if (isLoading && profile == null) {
@@ -12344,27 +12358,20 @@ private fun UserProfileScreen(
                 }
                 Spacer(Modifier.height(18.dp))
 
+                if (userId != currentUserId) {
+                    Button(
+                        onClick = ::openDirectChat,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (isBusy) "Открываем…" else "Написать") }
+                    Spacer(Modifier.height(6.dp))
+                }
+
                 when {
                     userId == currentUserId -> {
                         Text("Это ваш профиль.", color = Muted, fontSize = 12.sp)
                     }
                     friendship?.status == "accepted" -> {
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    isBusy = true
-                                    runCatching { repository.getOrCreateDirectChat(userId, currentUserId) }
-                                        .onSuccess { chat ->
-                                            if (chat != null) onOpenChat(chat)
-                                            else errorMessage = "Не удалось открыть переписку."
-                                        }
-                                        .onFailure { errorMessage = it.message ?: "Не удалось открыть переписку." }
-                                    isBusy = false
-                                }
-                            },
-                            enabled = !isBusy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (isBusy) "Открываем…" else "Написать") }
                         TextButton(onClick = { showRemoveFriend = true }, enabled = !isBusy) {
                             Text("Удалить из друзей", color = Color(0xFFA85F6E), fontSize = 11.sp)
                         }
