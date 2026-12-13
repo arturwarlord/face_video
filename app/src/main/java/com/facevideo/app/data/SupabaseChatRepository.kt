@@ -1793,28 +1793,55 @@ class SupabaseChatRepository(
         bytes: ByteArray
     ): String = uploadChatAttachment(chatId, senderId, bytes, "audio/mp4")
 
-    /** Uploads a short circular video note to the same private chat bucket. */
-    suspend fun uploadChatVideoNote(
+    /** Uploads an ordinary document to the same private conversation bucket. */
+    suspend fun uploadChatFile(
         chatId: String,
         senderId: String,
-        bytes: ByteArray
-    ): String = uploadChatAttachment(chatId, senderId, bytes, "video/mp4")
+        bytes: ByteArray,
+        mimeType: String,
+        fileName: String
+    ): String {
+        require(mimeType in CHAT_DOCUMENT_MIME_EXTENSIONS) {
+            "Этот тип файла не поддерживается."
+        }
+        val requestedExtension = fileName.substringAfterLast('.', "")
+            .lowercase()
+            .filter { it in 'a'..'z' || it in '0'..'9' }
+            .take(12)
+        val extension = requestedExtension.ifBlank {
+            CHAT_DOCUMENT_MIME_EXTENSIONS[mimeType] ?: "bin"
+        }
+        return uploadChatAttachment(
+            chatId = chatId,
+            senderId = senderId,
+            bytes = bytes,
+            mimeType = mimeType,
+            extensionOverride = extension
+        )
+    }
 
     private suspend fun uploadChatAttachment(
         chatId: String,
         senderId: String,
         bytes: ByteArray,
-        mimeType: String
+        mimeType: String,
+        extensionOverride: String? = null
     ): String {
         require(bytes.isNotEmpty() && bytes.size <= MAX_CHAT_ATTACHMENT_BYTES) {
             "Вложение должно быть не больше 10 МБ."
         }
-        val extension = when (mimeType) {
-            "image/jpeg" -> "jpg"
-            "audio/mp4" -> "m4a"
-            "video/mp4" -> "mp4"
-            else -> throw IllegalArgumentException("Этот тип вложения не поддерживается.")
-        }
+        val extension = extensionOverride
+            ?.lowercase()
+            ?.filter { it in 'a'..'z' || it in '0'..'9' }
+            ?.take(12)
+            ?.takeIf { it.isNotBlank() }
+            ?: when (mimeType) {
+                "image/jpeg" -> "jpg"
+                "audio/mp4" -> "m4a"
+                "video/mp4" -> "mp4"
+                else -> CHAT_DOCUMENT_MIME_EXTENSIONS[mimeType]
+                    ?: throw IllegalArgumentException("Этот тип вложения не поддерживается.")
+            }
         val path = chatId + "/" + senderId + "/" + UUID.randomUUID().toString() + "." + extension
         client.storage.from(CHAT_ATTACHMENTS_BUCKET).upload(
             path = path,
@@ -1850,6 +1877,44 @@ class SupabaseChatRepository(
                     replyToMessageId = replyToMessageId,
                     attachmentPath = imagePath,
                     attachmentMimeType = "image/jpeg",
+                    attachmentFileName = safeName,
+                    attachmentSize = fileSize
+                )
+            ) {
+                select()
+            }
+            .decodeSingle<FaceVideoMessage>()
+    }
+
+    /** Inserts generic document metadata after the file has uploaded successfully. */
+    suspend fun sendFileAttachment(
+        chatId: String,
+        filePath: String,
+        mimeType: String,
+        fileName: String,
+        fileSize: Long,
+        replyToMessageId: String? = null,
+        topicId: String? = null
+    ): FaceVideoMessage {
+        require(filePath.startsWith("$chatId/")) {
+            "Вложение не относится к этой переписке."
+        }
+        require(mimeType in CHAT_DOCUMENT_MIME_EXTENSIONS) {
+            "Этот тип файла не поддерживается."
+        }
+        require(fileSize in 1..MAX_CHAT_ATTACHMENT_BYTES.toLong()) {
+            "Файл должен быть не больше 10 МБ."
+        }
+        val safeName = fileName.trim().take(255).ifBlank { "document" }
+        return client.from("face_video_messages")
+            .insert(
+                NewMessage(
+                    chatId = chatId,
+                    topicId = topicId,
+                    body = "Файл",
+                    replyToMessageId = replyToMessageId,
+                    attachmentPath = filePath,
+                    attachmentMimeType = mimeType,
                     attachmentFileName = safeName,
                     attachmentSize = fileSize
                 )
@@ -2031,3 +2096,24 @@ class SupabaseChatRepository(
 
 private const val CHAT_ATTACHMENTS_BUCKET = "chat-attachments"
 private const val MAX_CHAT_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+private val CHAT_DOCUMENT_MIME_EXTENSIONS = mapOf(
+    "application/pdf" to "pdf",
+    "text/plain" to "txt",
+    "text/csv" to "csv",
+    "application/zip" to "zip",
+    "application/msword" to "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+    "application/vnd.ms-excel" to "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "xlsx",
+    "application/vnd.ms-powerpoint" to "ppt",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "pptx",
+    "application/vnd.oasis.opendocument.text" to "odt",
+    "application/vnd.oasis.opendocument.spreadsheet" to "ods",
+    "application/vnd.oasis.opendocument.presentation" to "odp",
+    "application/rtf" to "rtf",
+    "text/markdown" to "md",
+    "application/json" to "json",
+    "application/xml" to "xml",
+    "application/octet-stream" to "bin"
+)
