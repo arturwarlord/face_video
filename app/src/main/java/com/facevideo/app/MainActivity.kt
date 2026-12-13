@@ -147,6 +147,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -7063,7 +7064,8 @@ private fun MessageBubble(
                     Text("↩", color = AccentSlate, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Surface(
+            Box {
+                Surface(
                 // Delivery ticks are inline with the final text line, so they cannot create a separate row.
                 modifier = Modifier
                     .then(
@@ -7295,16 +7297,24 @@ private fun MessageBubble(
                             }
                         }
                     }
-                    if (reactions.isNotEmpty()) {
+                }
+            }
+                if (reactions.isNotEmpty()) {
+                    // Absolute overlay: matchParentSize does not contribute to the
+                    // measured bubble size, so adding a reaction cannot stretch it.
+                    Box(Modifier.matchParentSize()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                            horizontalArrangement = if (message.isMine) Arrangement.End else Arrangement.Start,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 5.dp, bottom = 2.dp)
+                                .offset(y = (-2).dp)
+                                .zIndex(1f),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             reactions.forEach { reaction ->
                                 Box(
                                     modifier = Modifier
-                                        .padding(end = 4.dp)
                                         .size(22.dp)
                                         .clickable(
                                             enabled = onReaction != null,
