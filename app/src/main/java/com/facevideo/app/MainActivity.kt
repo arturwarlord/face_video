@@ -423,6 +423,37 @@ internal data class PreparedChatImage(
     val fileName: String
 )
 
+internal data class PreparedChatFile(
+    val bytes: ByteArray,
+    val fileName: String,
+    val mimeType: String
+)
+
+private val CHAT_DOCUMENT_MIME_BY_EXTENSION = mapOf(
+    "pdf" to "application/pdf",
+    "txt" to "text/plain",
+    "csv" to "text/csv",
+    "zip" to "application/zip",
+    "doc" to "application/msword",
+    "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xls" to "application/vnd.ms-excel",
+    "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ppt" to "application/vnd.ms-powerpoint",
+    "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "odt" to "application/vnd.oasis.opendocument.text",
+    "ods" to "application/vnd.oasis.opendocument.spreadsheet",
+    "odp" to "application/vnd.oasis.opendocument.presentation",
+    "rtf" to "application/rtf",
+    "md" to "text/markdown",
+    "json" to "application/json",
+    "xml" to "application/xml"
+)
+
+private val CHAT_DOCUMENT_ALLOWED_MIME_TYPES =
+    CHAT_DOCUMENT_MIME_BY_EXTENSION.values.toSet() + "application/octet-stream"
+
+private const val MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024
+
 /**
  * Decodes modern formats through ImageDecoder (including HEIF/HEIC on supported
  * Android versions), scales before allocating large bitmaps, then normalizes
@@ -513,6 +544,73 @@ internal fun prepareChatImage(context: Context, uri: Uri, maxDimension: Int = 19
     } finally {
         decoded.recycle()
     }
+}
+
+/**
+ * Reads a selected document without loading more than the chat's 10 MB limit
+ * into memory. Unknown extensions are sent as application/octet-stream.
+ */
+internal fun prepareChatFile(
+    context: Context,
+    uri: Uri,
+    maxBytes: Int = MAX_CHAT_FILE_BYTES
+): PreparedChatFile {
+    val resolver = context.contentResolver
+    val originalName = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) cursor.getString(index) else null
+                } else null
+            }
+    }.getOrNull().orEmpty().ifBlank { "document" }
+
+    val safeName = originalName
+        .replace("/", "_")
+        .replace("\\", "_")
+        .replace(":", "_")
+        .replace("*", "_")
+        .replace("?", "_")
+        .replace("<", "_")
+        .replace(">", "_")
+        .replace("|", "_")
+        .trim()
+        .take(255)
+        .ifBlank { "document" }
+    val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val resolvedMimeType = runCatching {
+        resolver.getType(uri)?.substringBefore(';')?.lowercase(Locale.ROOT)
+    }.getOrNull()
+    val mimeType = CHAT_DOCUMENT_MIME_BY_EXTENSION[extension]
+        ?: resolvedMimeType?.takeIf { it in CHAT_DOCUMENT_ALLOWED_MIME_TYPES }
+        ?: "application/octet-stream"
+
+    val output = java.io.ByteArrayOutputStream()
+    val input = resolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
+    input.use { stream ->
+        val buffer = ByteArray(8 * 1024)
+        var totalBytes = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            totalBytes += read
+            require(totalBytes <= maxBytes) {
+                "Файл слишком большой. Максимальный размер — 10 МБ."
+            }
+            output.write(buffer, 0, read)
+        }
+    }
+
+    val bytes = output.toByteArray()
+    require(bytes.isNotEmpty()) { "Выбран пустой файл." }
+    return PreparedChatFile(
+        bytes = bytes,
+        fileName = safeName,
+        mimeType = mimeType
+    )
 }
 
 data class CallNotificationAction(
