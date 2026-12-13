@@ -108,6 +108,8 @@ class CallForegroundService : Service() {
         isVideoCall: Boolean
     ): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            action = ACTION_OPEN_ACTIVE_CALL
+            putExtra(EXTRA_OPEN_ACTIVE_CALL, true)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -168,6 +170,9 @@ class CallForegroundService : Service() {
         private const val TAG = "ArturChatCallService"
         private const val CHANNEL_ID = "arturchat_active_call"
         private const val NOTIFICATION_ID = 74045
+
+        const val ACTION_OPEN_ACTIVE_CALL = "com.facevideo.app.call.OPEN_ACTIVE_CALL"
+        const val EXTRA_OPEN_ACTIVE_CALL = "com.facevideo.app.call.OPEN_ACTIVE_CALL_EXTRA"
 
         private const val ACTION_START = "com.facevideo.app.call.START_FOREGROUND"
         private const val ACTION_STOP = "com.facevideo.app.call.STOP_FOREGROUND"
