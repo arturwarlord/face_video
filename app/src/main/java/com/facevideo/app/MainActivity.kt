@@ -9677,6 +9677,409 @@ private fun AddFriendDialog(
     )
 }
 
+private fun buildAChatProfileLink(userId: String): String =
+    "achat://profile/" + Uri.encode(userId)
+
+private fun parseAChatProfileUserId(rawValue: String?): String? {
+    val parsed = runCatching { Uri.parse(rawValue?.trim().orEmpty()) }.getOrNull() ?: return null
+    if (!parsed.scheme.equals("achat", ignoreCase = true) ||
+        !parsed.host.equals("profile", ignoreCase = true)
+    ) return null
+
+    val candidate = parsed.pathSegments.firstOrNull()
+        ?: parsed.getQueryParameter("id")
+        ?: return null
+    val canonical = runCatching { java.util.UUID.fromString(candidate).toString() }.getOrNull()
+        ?: return null
+    return canonical.takeIf { it.equals(candidate, ignoreCase = true) }
+}
+
+private fun createProfileQrBitmap(content: String, size: Int = 640): android.graphics.Bitmap {
+    val hints = hashMapOf<EncodeHintType, Any>(
+        EncodeHintType.MARGIN to 1,
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M
+    )
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        for (x in 0 until size) {
+            pixels[y * size + x] = if (matrix[x, y]) {
+                android.graphics.Color.BLACK
+            } else {
+                android.graphics.Color.WHITE
+            }
+        }
+    }
+    return android.graphics.Bitmap.createBitmap(
+        size,
+        size,
+        android.graphics.Bitmap.Config.ARGB_8888
+    ).apply {
+        setPixels(pixels, 0, size, 0, 0, size, size)
+    }
+}
+
+@Composable
+private fun ProfileQrDialog(
+    displayName: String,
+    username: String,
+    profileLink: String,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val qrBitmap = remember(profileLink) {
+        runCatching { createProfileQrBitmap(profileLink) }.getOrNull()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            color = Panel,
+            shape = RoundedCornerShape(26.dp),
+            border = BorderStroke(
+                1.dp,
+                if (appOrangeChocolateTheme.value) Color(0xFF80502F) else ThemeBorder
+            ),
+            shadowElevation = 18.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 19.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Мой QR-код",
+                            color = MainText,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Поделись профилем A-Chat",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        "×",
+                        color = Muted,
+                        fontSize = 25.sp,
+                        modifier = Modifier.clickable(onClick = onDismiss).padding(start = 10.dp)
+                    )
+                }
+                Spacer(Modifier.height(15.dp))
+                if (qrBitmap != null) {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(244.dp)
+                    ) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "QR-код профиля A-Chat",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(11.dp)
+                        )
+                    }
+                } else {
+                    Text("Не удалось создать QR-код.", color = Muted, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    displayName.ifBlank { username },
+                    color = MainText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text("@$username", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    "Пусть человек отсканирует код, чтобы открыть твой профиль и написать тебе.",
+                    color = Muted,
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Spacer(Modifier.height(15.dp))
+                Button(
+                    onClick = onShare,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = qrBitmap != null
+                ) {
+                    Text("Поделиться профилем")
+                }
+                TextButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Скопировать ссылку", color = AccentSlate)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileQrScannerDialog(
+    onQrScanned: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) {
+        generateSequence(context as Context) { current ->
+            (current as? ContextWrapper)?.baseContext
+        }.filterIsInstance<ComponentActivity>().firstOrNull()
+    }
+    var cameraPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permissionError by remember { mutableStateOf(false) }
+    var scannerError by remember { mutableStateOf<String?>(null) }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    val currentOnQrScanned by rememberUpdatedState(onQrScanned)
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        cameraPermissionGranted = granted
+        permissionError = !granted
+    }
+
+    LaunchedEffect(Unit) {
+        if (!cameraPermissionGranted) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    DisposableEffect(cameraPermissionGranted, previewView, activity) {
+        val targetView = previewView
+        if (!cameraPermissionGranted || targetView == null || activity == null) {
+            onDispose { }
+        } else {
+            val mainExecutor = ContextCompat.getMainExecutor(context)
+            val cameraExecutor = Executors.newSingleThreadExecutor()
+            val scannerOptions = BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+            val barcodeScanner = BarcodeScanning.getClient(scannerOptions)
+            val processingFrame = AtomicBoolean(false)
+            val scanCompleted = AtomicBoolean(false)
+            val providerFuture = ProcessCameraProvider.getInstance(context)
+            var cameraProvider: ProcessCameraProvider? = null
+
+            val startCamera = Runnable {
+                try {
+                    val provider = providerFuture.get()
+                    cameraProvider = provider
+
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(targetView.surfaceProvider)
+                    }
+                    val imageAnalysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+
+                    imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                        if (
+                            scanCompleted.get() ||
+                            !processingFrame.compareAndSet(false, true)
+                        ) {
+                            imageProxy.close()
+                            return@setAnalyzer
+                        }
+
+                        val mediaImage = imageProxy.image
+                        if (mediaImage == null) {
+                            imageProxy.close()
+                            processingFrame.set(false)
+                            return@setAnalyzer
+                        }
+
+                        val inputImage = InputImage.fromMediaImage(
+                            mediaImage,
+                            imageProxy.imageInfo.rotationDegrees
+                        )
+                        barcodeScanner.process(inputImage)
+                            .addOnSuccessListener { barcodes ->
+                                val value = barcodes.firstOrNull {
+                                    it.format == Barcode.FORMAT_QR_CODE &&
+                                        !it.rawValue.isNullOrBlank()
+                                }?.rawValue
+                                if (
+                                    !value.isNullOrBlank() &&
+                                    scanCompleted.compareAndSet(false, true)
+                                ) {
+                                    mainExecutor.execute {
+                                        currentOnQrScanned(value)
+                                    }
+                                }
+                            }
+                            .addOnFailureListener { error ->
+                                mainExecutor.execute {
+                                    scannerError = error.message
+                                        ?: "Не удалось распознать QR-код."
+                                }
+                            }
+                            .addOnCompleteListener {
+                                imageProxy.close()
+                                processingFrame.set(false)
+                            }
+                    }
+
+                    provider.unbindAll()
+                    provider.bindToLifecycle(
+                        activity,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        imageAnalysis
+                    )
+                } catch (error: Exception) {
+                    mainExecutor.execute {
+                        scannerError = error.message ?: "Не удалось запустить камеру."
+                    }
+                }
+            }
+
+            providerFuture.addListener(startCamera, mainExecutor)
+            onDispose {
+                scanCompleted.set(true)
+                runCatching { cameraProvider?.unbindAll() }
+                runCatching { barcodeScanner.close() }
+                cameraExecutor.shutdown()
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 17.dp),
+            color = Panel,
+            shape = RoundedCornerShape(25.dp),
+            border = BorderStroke(
+                1.dp,
+                if (appOrangeChocolateTheme.value) Color(0xFF80502F) else ThemeBorder
+            ),
+            shadowElevation = 18.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Сканировать QR",
+                            color = MainText,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("Наведи камеру на QR-код профиля", color = Muted, fontSize = 10.sp)
+                    }
+                    Text(
+                        "×",
+                        color = Muted,
+                        fontSize = 25.sp,
+                        modifier = Modifier.clickable(onClick = onDismiss).padding(start = 10.dp)
+                    )
+                }
+                Spacer(Modifier.height(13.dp))
+                if (cameraPermissionGranted) {
+                    Box(
+                        Modifier.fillMaxWidth().height(390.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AndroidView(
+                            factory = { view ->
+                                PreviewView(view).apply {
+                                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                    previewView = this
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            Modifier.size(236.dp)
+                                .border(
+                                    2.dp,
+                                    Color.White,
+                                    RoundedCornerShape(22.dp)
+                                )
+                        )
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "Помести QR-код в рамку",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = PanelLight,
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                if (permissionError) {
+                                    "Для сканирования нужен доступ к камере."
+                                } else {
+                                    "A-Chat использует камеру только для считывания QR-кода."
+                                },
+                                color = MainText,
+                                fontSize = 12.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = {
+                                permissionError = false
+                                permissionLauncher.launch(Manifest.permission.CAMERA)
+                            }) { Text("Разрешить камеру") }
+                        }
+                    }
+                }
+                if (!scannerError.isNullOrBlank()) {
+                    Spacer(Modifier.height(9.dp))
+                    Text(scannerError.orEmpty(), color = Color(0xFFD87979), fontSize = 10.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Поддерживаются QR-коды профилей A-Chat.",
+                    color = Muted,
+                    fontSize = 9.sp
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProfileScreen(
     userEmail: String?,
