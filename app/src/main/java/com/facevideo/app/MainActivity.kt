@@ -7497,7 +7497,7 @@ private fun MessageBubble(
                                     }
                                 }
                             }
-                            else -> {
+                            isImageAttachment -> {
                                 Box {
                                     ChatImagePreview(
                                         path = attachmentPath,
@@ -7512,6 +7512,13 @@ private fun MessageBubble(
                                         )
                                     }
                                 }
+                            }
+                            else -> {
+                                ChatDocumentAttachment(
+                                    fileName = message.attachmentFileName ?: "Файл",
+                                    fileSizeBytes = message.attachmentSize,
+                                    onClick = onAttachmentClick
+                                )
                             }
                         }
                         if (hasImageCaption) {
