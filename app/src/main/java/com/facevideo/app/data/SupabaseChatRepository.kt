@@ -1793,6 +1793,13 @@ class SupabaseChatRepository(
         bytes: ByteArray
     ): String = uploadChatAttachment(chatId, senderId, bytes, "audio/mp4")
 
+    /** Uploads a short circular video note to the same private chat bucket. */
+    suspend fun uploadChatVideoNote(
+        chatId: String,
+        senderId: String,
+        bytes: ByteArray
+    ): String = uploadChatAttachment(chatId, senderId, bytes, "video/mp4")
+
     /** Uploads an ordinary document to the same private conversation bucket. */
     suspend fun uploadChatFile(
         chatId: String,
