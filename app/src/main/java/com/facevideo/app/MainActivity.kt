@@ -4837,6 +4837,8 @@ private fun LiveChatScreen(
                             isDeleted = message.deletedAt != null,
                             isEdited = message.editedAt != null && message.deletedAt == null,
                             attachmentMimeType = if (message.deletedAt == null) message.attachmentMimeType else null,
+                            attachmentFileName = if (message.deletedAt == null) message.attachmentFileName else null,
+                            attachmentSize = if (message.deletedAt == null) message.attachmentSize else null,
                             attachmentDurationMs = if (message.deletedAt == null) message.attachmentDurationMs else null,
                             attachmentWaveform = if (message.deletedAt == null) message.attachmentWaveform else null
                         ),
@@ -4849,6 +4851,19 @@ private fun LiveChatScreen(
                         replyPreview = replyPreview,
                         attachmentPath = if (message.deletedAt == null) message.attachmentPath else null,
                         attachmentRepository = repository,
+                        onAttachmentClick = if (
+                            message.deletedAt == null &&
+                            message.attachmentPath != null &&
+                            message.attachmentMimeType !in setOf("image/jpeg", "audio/mp4", "video/mp4")
+                        ) ({
+                            val fileName = message.attachmentFileName ?: "attachment"
+                            pendingAttachmentDownload = PendingChatAttachmentDownload(
+                                path = message.attachmentPath.orEmpty(),
+                                fileName = fileName,
+                                mimeType = message.attachmentMimeType ?: "application/octet-stream"
+                            )
+                            fileSaveLauncher.launch(fileName)
+                        }) else null,
                         reactions = if (message.deletedAt == null) reactionSummaries[message.id].orEmpty() else emptyList(),
                         onReaction = if (message.deletedAt == null) ({ reaction ->
                             val operationId = nextReactionOperationId + 1L
