@@ -7211,6 +7211,7 @@ private fun MessageBubble(
     replyPreview: MessageReplyPreview? = null,
     attachmentPath: String? = null,
     attachmentRepository: SupabaseChatRepository? = null,
+    onAttachmentClick: (() -> Unit)? = null,
     onReply: (() -> Unit)? = null,
     onCopy: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
@@ -7246,6 +7247,8 @@ private fun MessageBubble(
     val isVoiceAttachment = message.attachmentMimeType?.startsWith("audio/") == true && attachmentPath != null
     val isVideoNoteAttachment = message.attachmentMimeType == "video/mp4" && attachmentPath != null
     val isImageAttachment = message.attachmentMimeType?.startsWith("image/") == true && attachmentPath != null
+    val isDocumentAttachment = attachmentPath != null &&
+        !isVoiceAttachment && !isVideoNoteAttachment && !isImageAttachment
     val hasImageCaption = isImageAttachment &&
         messageText.isNotBlank() && !messageText.equals("[Фото]", ignoreCase = true)
     val bubbleShape = RoundedCornerShape(
@@ -7260,7 +7263,8 @@ private fun MessageBubble(
                 separateFromPrevious -> 8.dp
                 sameSenderPrevious -> 3.dp
                 else -> 0.dp
-            }
+            },
+            bottom = if (reactions.isNotEmpty()) 14.dp else 0.dp
         ),
         horizontalArrangement = if (message.isMine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
