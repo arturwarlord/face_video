@@ -7692,38 +7692,78 @@ private fun MessageBubble(
                 }
             }
                 if (reactions.isNotEmpty()) {
-                    // Absolute overlay: matchParentSize does not contribute to the
-                    // measured bubble size, so adding a reaction cannot stretch it.
+                    // Telegram-like reaction pills sit just below the bubble without
+                    // affecting its width or stretching the message layout.
                     Box(Modifier.matchParentSize()) {
                         Row(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 5.dp, bottom = 2.dp)
-                                .offset(y = (-2).dp)
+                                .align(if (message.isMine) Alignment.BottomEnd else Alignment.BottomStart)
+                                .padding(horizontal = 6.dp)
+                                .offset(y = 9.dp)
+                                .widthIn(max = 300.dp)
+                                .horizontalScroll(rememberScrollState())
                                 .zIndex(1f),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             reactions.forEach { reaction ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clickable(
-                                            enabled = onReaction != null,
-                                            interactionSource = null,
-                                            indication = null
-                                        ) {
-                                            onReaction?.invoke(
-                                                if (reaction.selectedByMe) null else reaction.reaction
-                                            )
-                                        },
-                                    contentAlignment = Alignment.Center
+                                val chipBackground = when {
+                                    appOrangeChocolateTheme.value && reaction.selectedByMe -> Color(0xFF81502D)
+                                    appOrangeChocolateTheme.value -> Color(0xFF321A0E)
+                                    appDarkTheme.value && reaction.selectedByMe -> Color(0xFF3B5E88)
+                                    appDarkTheme.value -> Color(0xFF1D2A3D)
+                                    reaction.selectedByMe -> Color(0xFFE5EDFF)
+                                    else -> Color(0xFFFAFBFF)
+                                }
+                                val chipBorder = when {
+                                    appOrangeChocolateTheme.value && reaction.selectedByMe -> Color(0xFFFFB45C)
+                                    appOrangeChocolateTheme.value -> Color(0xFF80502F)
+                                    appDarkTheme.value && reaction.selectedByMe -> Color(0xFF8EBFFF)
+                                    appDarkTheme.value -> Color(0xFF455A78)
+                                    reaction.selectedByMe -> Color(0xFF8199E2)
+                                    else -> Color(0xFFD9E1F0)
+                                }
+                                val countColor = when {
+                                    appOrangeChocolateTheme.value -> Color(0xFFFFD6A4)
+                                    appDarkTheme.value -> Color(0xFFD6E6FA)
+                                    reaction.selectedByMe -> Color(0xFF385BB5)
+                                    else -> Color(0xFF50627E)
+                                }
+                                Surface(
+                                    modifier = Modifier.clickable(
+                                        enabled = onReaction != null,
+                                        interactionSource = null,
+                                        indication = null
+                                    ) {
+                                        onReaction?.invoke(
+                                            if (reaction.selectedByMe) null else reaction.reaction
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = chipBackground,
+                                    border = BorderStroke(
+                                        if (reaction.selectedByMe) 1.2.dp else 0.8.dp,
+                                        chipBorder
+                                    ),
+                                    shadowElevation = if (reaction.selectedByMe) 2.dp else 1.dp
                                 ) {
-                                    Text(
-                                        reaction.reaction,
-                                        fontSize = if (reaction.selectedByMe) 14.sp else 13.sp,
-                                        lineHeight = 14.sp
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            reaction.reaction,
+                                            fontSize = 13.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                        Text(
+                                            reaction.count.toString(),
+                                            color = countColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -7742,32 +7782,54 @@ private fun MessageBubble(
                     Surface(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(24.dp),
-                        color = when { appOrangeChocolateTheme.value -> Color(0xFF3D2414); appDarkTheme.value -> Color(0xFF263B35); else -> Color(0xFFE8F3E5) },
-                        border = BorderStroke(1.dp, when { appOrangeChocolateTheme.value -> Color(0xFF75502D); appDarkTheme.value -> Color(0xFF3C6455); else -> Color.White.copy(alpha = 0.92f) }),
-                        shadowElevation = 1.dp
+                        color = when {
+                            appOrangeChocolateTheme.value -> Color(0xFF321A0E)
+                            appDarkTheme.value -> Color(0xFF1D2A3D)
+                            else -> Color(0xFFF9FBFF)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                appOrangeChocolateTheme.value -> Color(0xFF80502F)
+                                appDarkTheme.value -> Color(0xFF455A78)
+                                else -> Color(0xFFD9E1F0)
+                            }
+                        ),
+                        shadowElevation = 3.dp
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             MESSAGE_REACTION_OPTIONS.forEach { emoji ->
+                                val alreadySelected = reactions.any {
+                                    it.reaction == emoji && it.selectedByMe
+                                }
                                 Box(
                                     modifier = Modifier
+                                        .size(30.dp)
                                         .clip(CircleShape)
-                                        .clickable {
-                                            showActions = false
-                                            val alreadySelected = reactions.any {
-                                                it.reaction == emoji && it.selectedByMe
+                                        .background(
+                                            when {
+                                                alreadySelected && appOrangeChocolateTheme.value -> Color(0xFF81502D)
+                                                alreadySelected && appDarkTheme.value -> Color(0xFF3B5E88)
+                                                alreadySelected -> Color(0xFFE5EDFF)
+                                                else -> Color.Transparent
                                             }
+                                        )
+                                        .clickable(
+                                            interactionSource = null,
+                                            indication = null
+                                        ) {
+                                            showActions = false
                                             onReaction.invoke(if (alreadySelected) null else emoji)
-                                        }
-                                        .padding(horizontal = 3.dp, vertical = 5.dp)
+                                        },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(emoji, fontSize = 20.sp)
+                                    Text(emoji, fontSize = 18.sp)
                                 }
                             }
-                            Text("⌄", color = when { appOrangeChocolateTheme.value -> Color(0xFFFFB15C); appDarkTheme.value -> Color(0xFF9CC8B5); else -> Color(0xFF769173) }, fontSize = 16.sp)
                         }
                     }
                 }
