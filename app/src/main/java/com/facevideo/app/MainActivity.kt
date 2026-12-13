@@ -6955,6 +6955,11 @@ private fun MessageBubble(
         }
     } else null
     val messageText = message.text
+    val messageLinkColor = when {
+        appOrangeChocolateTheme.value -> Color(0xFFFFC078)
+        appDarkTheme.value -> Color(0xFF9BC8FF)
+        else -> Color(0xFF315FCB)
+    }
     val isVoiceAttachment = message.attachmentMimeType?.startsWith("audio/") == true && attachmentPath != null
     val isVideoNoteAttachment = message.attachmentMimeType == "video/mp4" && attachmentPath != null
     val isImageAttachment = message.attachmentMimeType?.startsWith("image/") == true && attachmentPath != null
@@ -7163,10 +7168,11 @@ private fun MessageBubble(
                             Spacer(Modifier.width(7.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(replyPreview.sender, color = AccentSlate, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    replyPreview.text,
+                                LinkifiedChatMessageText(
+                                    text = replyPreview.text,
                                     color = MainText,
                                     fontSize = 11.sp,
+                                    linkColor = messageLinkColor,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -7221,18 +7227,20 @@ private fun MessageBubble(
                             }
                         }
                         if (hasImageCaption) {
-                            Text(
+                            LinkifiedChatMessageText(
                                 text = messageText,
                                 color = MainText,
                                 fontSize = 13.sp,
+                                linkColor = messageLinkColor,
                                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 9.dp)
                             )
                         }
                     } else if ((!isVoiceMessage && !isVideoNoteAttachment) || attachmentPath == null) {
-                        Text(
+                        LinkifiedChatMessageText(
                             text = messageText,
                             color = MainText,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
+                            linkColor = messageLinkColor
                         )
                     }
                     if (showTime && !isImageAttachment && !isVideoNoteAttachment) {
