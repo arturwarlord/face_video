@@ -11,6 +11,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.app.PictureInPictureParams
 import android.view.LayoutInflater
+import android.view.WindowManager
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.media.MediaPlayer
@@ -706,6 +707,7 @@ private fun Modifier.arturChatGradientBackground(): Modifier =
 class MainActivity : ComponentActivity() {
     private val pendingCallNotificationAction = MutableStateFlow<CallNotificationAction?>(null)
     private val pendingMessageNotificationAction = MutableStateFlow<MessageNotificationAction?>(null)
+    private val pendingActiveCallReturnNonce = MutableStateFlow<Long?>(null)
     private val pendingProfileDeepLinkUserId = MutableStateFlow<String?>(null)
     private val pictureInPictureModeFlow = MutableStateFlow(false)
     @Volatile private var videoCallPictureInPictureEligible = false
@@ -794,6 +796,7 @@ class MainActivity : ComponentActivity() {
 
         captureNotificationIntent(intent)
         captureProfileShareIntent(intent)
+        captureActiveCallReturnIntent(intent)
         setContent {
             val darkTheme = isDarkAppearance
             SideEffect {
@@ -871,6 +874,12 @@ class MainActivity : ComponentActivity() {
                                                 pendingMessageNotificationAction.value = null
                                             }
                                         },
+                                        activeCallReturnFlow = pendingActiveCallReturnNonce,
+                                        onActiveCallReturnHandled = { nonce ->
+                                            if (pendingActiveCallReturnNonce.value == nonce) {
+                                                pendingActiveCallReturnNonce.value = null
+                                            }
+                                        },
                                         profileDeepLinkUserIdFlow = pendingProfileDeepLinkUserId,
                                         onProfileDeepLinkHandled = { targetUserId ->
                                             if (pendingProfileDeepLinkUserId.value == targetUserId) {
@@ -892,6 +901,16 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         captureNotificationIntent(intent)
         captureProfileShareIntent(intent)
+        captureActiveCallReturnIntent(intent)
+    }
+
+    private fun captureActiveCallReturnIntent(intent: Intent?) {
+        val shouldOpenCall =
+            intent?.action == CallForegroundService.ACTION_OPEN_ACTIVE_CALL ||
+                intent?.getBooleanExtra(CallForegroundService.EXTRA_OPEN_ACTIVE_CALL, false) == true
+        if (shouldOpenCall) {
+            pendingActiveCallReturnNonce.value = System.nanoTime()
+        }
     }
 
     private fun captureProfileShareIntent(intent: Intent?) {
@@ -950,6 +969,8 @@ private fun FaceVideoApp(
     onCallNotificationActionHandled: (Long) -> Unit,
     messageNotificationActionFlow: StateFlow<MessageNotificationAction?>,
     onMessageNotificationActionHandled: (Long) -> Unit,
+    activeCallReturnFlow: StateFlow<Long?>,
+    onActiveCallReturnHandled: (Long) -> Unit,
     profileDeepLinkUserIdFlow: StateFlow<String?>,
     onProfileDeepLinkHandled: (String) -> Unit,
     pictureInPictureModeFlow: StateFlow<Boolean>,
@@ -957,6 +978,7 @@ private fun FaceVideoApp(
 ) {
     val callNotificationAction by callNotificationActionFlow.collectAsState()
     val messageNotificationAction by messageNotificationActionFlow.collectAsState()
+    val activeCallReturnNonce by activeCallReturnFlow.collectAsState()
     val profileDeepLinkUserId by profileDeepLinkUserIdFlow.collectAsState()
     val isPictureInPictureMode by pictureInPictureModeFlow.collectAsState(initial = false)
 
@@ -1126,6 +1148,14 @@ private fun FaceVideoApp(
     var callClient by remember { mutableStateOf<WebRtcAudioCallClient?>(null) }
     var pendingCallAction by remember { mutableStateOf<PendingCallAction?>(null) }
 
+    LaunchedEffect(activeCallReturnNonce, activeCall?.id) {
+        val returnNonce = activeCallReturnNonce ?: return@LaunchedEffect
+        if (activeCall != null) {
+            showActiveCallScreen = true
+            onActiveCallReturnHandled(returnNonce)
+        }
+    }
+
     // The active-call foreground service keeps media alive. For video calls,
     // the Activity itself remains visible in system PiP; audio calls collapse
     // while backgrounded and reopen when the user returns through the call notification.
@@ -1135,6 +1165,22 @@ private fun FaceVideoApp(
         }.filterIsInstance<ComponentActivity>().firstOrNull()
     }
     val currentPictureInPictureMode by rememberUpdatedState(isPictureInPictureMode)
+
+    // Keep the display awake only while the full call UI (or video PiP) is visible.
+    // The flag is removed when the call is minimized, ended, or this screen leaves composition.
+    DisposableEffect(hostActivity, activeCall?.id, showActiveCallScreen) {
+        val activityWindow = hostActivity?.window
+        val shouldKeepScreenOn = activeCall != null && showActiveCallScreen
+        if (shouldKeepScreenOn) {
+            activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     DisposableEffect(hostActivity, activeCall?.id) {
         val hasActiveCall = activeCall != null
         val observer = LifecycleEventObserver { _, event ->
