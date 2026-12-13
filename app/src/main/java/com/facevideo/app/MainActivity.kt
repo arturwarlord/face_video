@@ -7362,8 +7362,7 @@ private fun MessageBubble(
                 separateFromPrevious -> 8.dp
                 sameSenderPrevious -> 3.dp
                 else -> 0.dp
-            },
-            bottom = if (reactions.isNotEmpty()) 14.dp else 0.dp
+            }
         ),
         horizontalArrangement = if (message.isMine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
@@ -7511,14 +7510,20 @@ private fun MessageBubble(
                 shape = bubbleShape
             ) {
                 Column(
-                    modifier = if (isImageAttachment || isVideoNoteAttachment) Modifier else Modifier.padding(
-                        start = if (isVoiceAttachment) 9.dp else 14.dp,
-                        end = if (isVoiceAttachment) 9.dp else 14.dp,
-                        top = if (isVoiceAttachment) 6.dp else 7.dp,
-                        bottom = if (isVoiceAttachment) {
-                            if (showTime) 2.dp else 4.dp
-                        } else if (showTime) 5.dp else 8.dp
-                    )
+                    modifier = if (isImageAttachment || isVideoNoteAttachment) {
+                        Modifier
+                    } else {
+                        Modifier.padding(
+                            start = if (isVoiceAttachment) 9.dp else 14.dp,
+                            end = if (isVoiceAttachment) 9.dp else 14.dp,
+                            top = if (isVoiceAttachment) 6.dp else 7.dp,
+                            bottom = (
+                                if (isVoiceAttachment) {
+                                    if (showTime) 2.dp else 4.dp
+                                } else if (showTime) 5.dp else 8.dp
+                            ) + if (reactions.isNotEmpty()) 27.dp else 0.dp
+                        )
+                    }
                 ) {
                     if (message.forwardedFromName != null) {
                         Text(
@@ -7690,14 +7695,14 @@ private fun MessageBubble(
                 }
             }
                 if (reactions.isNotEmpty()) {
-                    // Telegram-like reaction pills sit just below the bubble without
-                    // affecting its width or stretching the message layout.
+                    // Keep reactions attached to the message itself. The text column
+                    // reserves an inner bottom lane so these chips never float outside
+                    // the bubble or cover its timestamp.
                     Box(Modifier.matchParentSize()) {
                         Row(
                             modifier = Modifier
                                 .align(if (message.isMine) Alignment.BottomEnd else Alignment.BottomStart)
-                                .padding(horizontal = 6.dp)
-                                .offset(y = 9.dp)
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
                                 .widthIn(max = 300.dp)
                                 .horizontalScroll(rememberScrollState())
                                 .zIndex(1f),
@@ -7721,12 +7726,6 @@ private fun MessageBubble(
                                     reaction.selectedByMe -> Color(0xFF8199E2)
                                     else -> Color(0xFFD9E1F0)
                                 }
-                                val countColor = when {
-                                    appOrangeChocolateTheme.value -> Color(0xFFFFD6A4)
-                                    appDarkTheme.value -> Color(0xFFD6E6FA)
-                                    reaction.selectedByMe -> Color(0xFF385BB5)
-                                    else -> Color(0xFF50627E)
-                                }
                                 Surface(
                                     modifier = Modifier.clickable(
                                         enabled = onReaction != null,
@@ -7745,21 +7744,14 @@ private fun MessageBubble(
                                     ),
                                     shadowElevation = if (reaction.selectedByMe) 2.dp else 1.dp
                                 ) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             reaction.reaction,
-                                            fontSize = 13.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                        Text(
-                                            reaction.count.toString(),
-                                            color = countColor,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontSize = 14.sp,
+                                            lineHeight = 16.sp
                                         )
                                     }
                                 }
@@ -12040,20 +12032,25 @@ private fun InboxBackGlyph() {
 
 @Composable
 private fun ChatPaperclipGlyph(tint: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val line = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+    Canvas(Modifier.size(24.dp)) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+        // A clean, single-stroke paperclip silhouette with smooth nested turns.
         val paperclip = Path().apply {
-            moveTo(w * 0.63f, h * 0.12f)
-            cubicTo(w * 0.80f, h * 0.00f, w * 0.98f, h * 0.19f, w * 0.83f, h * 0.35f)
-            lineTo(w * 0.43f, h * 0.76f)
-            cubicTo(w * 0.27f, h * 0.92f, w * 0.08f, h * 0.69f, w * 0.24f, h * 0.53f)
-            lineTo(w * 0.62f, h * 0.15f)
-            cubicTo(w * 0.73f, h * 0.04f, w * 0.87f, h * 0.19f, w * 0.76f, h * 0.30f)
-            lineTo(w * 0.40f, h * 0.66f)
+            moveTo(21.35f * sx, 10.95f * sy)
+            lineTo(12.20f * sx, 20.10f * sy)
+            cubicTo(9.85f * sx, 22.45f * sy, 6.05f * sx, 22.45f * sy, 3.70f * sx, 20.10f * sy)
+            cubicTo(1.35f * sx, 17.75f * sy, 1.35f * sx, 13.95f * sy, 3.70f * sx, 11.60f * sy)
+            lineTo(12.85f * sx, 2.45f * sy)
+            cubicTo(14.45f * sx, 0.85f * sy, 17.05f * sx, 0.85f * sy, 18.65f * sx, 2.45f * sy)
+            cubicTo(20.25f * sx, 4.05f * sy, 20.25f * sx, 6.65f * sy, 18.65f * sx, 8.25f * sy)
+            lineTo(9.50f * sx, 17.40f * sy)
+            cubicTo(8.70f * sx, 18.20f * sy, 7.40f * sx, 18.20f * sy, 6.60f * sx, 17.40f * sy)
+            cubicTo(5.80f * sx, 16.60f * sy, 5.80f * sx, 15.30f * sy, 6.60f * sx, 14.50f * sy)
+            lineTo(15.10f * sx, 6.00f * sy)
         }
-        drawPath(paperclip, tint, style = line)
+        drawPath(paperclip, tint, style = stroke)
     }
 }
 
