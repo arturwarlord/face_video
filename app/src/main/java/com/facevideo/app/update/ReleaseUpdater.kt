@@ -32,6 +32,7 @@ import com.facevideo.app.appDarkTheme
 import com.facevideo.app.appOrangeChocolateTheme
 import com.facevideo.app.releaseUpdateCheckSignal
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -258,12 +259,31 @@ fun ArturChatUpdateHost(content: @Composable () -> Unit) {
     var progress by remember { mutableStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    suspend fun refreshAvailableRelease() {
+        releaseUpdateCheckInProgress.value = true
+        releaseUpdateCheckStatus.value = "Проверяем наличие обновлений…"
+        try {
+            val release = ReleaseUpdater.findUpdate()
+            availableRelease = release
+            releaseUpdateCheckStatus.value = release?.let {
+                "Доступно обновление ${it.versionName}"
+            } ?: "Установлена последняя версия"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            releaseUpdateCheckStatus.value = "Не удалось проверить обновления"
+            android.util.Log.w("ArturChatUpdater", "Could not check for a new release.", error)
+        } finally {
+            releaseUpdateCheckInProgress.value = false
+        }
+    }
+
     LaunchedEffect(Unit) {
-        availableRelease = runCatching { ReleaseUpdater.findUpdate() }.getOrNull()
+        refreshAvailableRelease()
     }
     LaunchedEffect(releaseUpdateCheckSignal.value) {
         if (releaseUpdateCheckSignal.value > 0) {
-            availableRelease = runCatching { ReleaseUpdater.findUpdate() }.getOrNull()
+            refreshAvailableRelease()
         }
     }
 
