@@ -3985,6 +3985,10 @@ private fun LiveChatScreen(
     val voiceRecorder = remember(chat.id) { ChatVoiceRecorder(context.cacheDir) }
     var showVideoNoteRecorder by remember(chat.id) { mutableStateOf(false) }
     var isVoiceRecording by remember(chat.id) { mutableStateOf(false) }
+    var videoNoteMode by remember(chat.id) { mutableStateOf(false) }
+    var autoStartVideoNote by remember(chat.id) { mutableStateOf(false) }
+    var videoNoteAutoStartRequested by remember(chat.id) { mutableStateOf(false) }
+    var showSendOptions by remember(chat.id) { mutableStateOf(false) }
     var voiceRecordingStartedAt by remember(chat.id) { mutableStateOf(0L) }
     var voiceRecordingDurationMs by remember(chat.id) { mutableStateOf(0L) }
     val voiceAmplitudeSamples = remember(chat.id) { mutableStateListOf<Int>() }
@@ -4186,14 +4190,18 @@ private fun LiveChatScreen(
         val microphoneGranted = permissions[Manifest.permission.RECORD_AUDIO] == true ||
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (cameraGranted && microphoneGranted) {
+            autoStartVideoNote = videoNoteAutoStartRequested
+            videoNoteAutoStartRequested = false
             showVideoNoteRecorder = true
             errorMessage = null
         } else {
+            videoNoteAutoStartRequested = false
+            autoStartVideoNote = false
             errorMessage = "Для круглых видеосообщений нужны доступы к камере и микрофону."
         }
     }
 
-    fun openVideoNoteRecorder() {
+    fun openVideoNoteRecorder(autoStart: Boolean = false) {
         if (isSending || isVoiceRecording) return
         val missingPermissions = buildList {
             if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -4204,9 +4212,25 @@ private fun LiveChatScreen(
             }
         }
         if (missingPermissions.isEmpty()) {
+            autoStartVideoNote = autoStart
+            videoNoteAutoStartRequested = false
             showVideoNoteRecorder = true
         } else {
+            videoNoteAutoStartRequested = autoStart
             videoNotePermissionLauncher.launch(missingPermissions.toTypedArray())
+        }
+    }
+
+    fun startSelectedMediaRecording() {
+        if (isSending || isVoiceRecording || showVideoNoteRecorder) return
+        if (videoNoteMode) {
+            openVideoNoteRecorder(autoStart = true)
+        } else if (
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startVoiceRecording()
+        } else {
+            voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -4867,7 +4891,12 @@ private fun LiveChatScreen(
 
         if (showVideoNoteRecorder) {
             ChatVideoNoteRecorderDialog(
-                onDismiss = { showVideoNoteRecorder = false },
+                autoStartRecording = autoStartVideoNote,
+                onDismiss = {
+                    showVideoNoteRecorder = false
+                    autoStartVideoNote = false
+                    videoNoteAutoStartRequested = false
+                },
                 onSend = { file, durationMs -> sendVideoNote(file, durationMs) }
             )
         }
@@ -5215,62 +5244,74 @@ private fun LiveChatScreen(
                             }
                         )
                     }
-                    if (editingMessage == null) {
+                    if (editingMessage == null && draft.isBlank()) {
                         Spacer(Modifier.width(8.dp))
                         ChatChromeActionButton(
-                            onClick = {
-                                if (!isSending) {
-                                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                        startVoiceRecording()
-                                    } else {
-                                        voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
-                            },
-                            enabled = !isSending,
+                            onClick = { videoNoteMode = !videoNoteMode },
+                            onLongClick = { startSelectedMediaRecording() },
+                            enabled = !isSending && !isVoiceRecording && !showVideoNoteRecorder,
                             filled = false,
-                            size = 38.dp
+                            size = 40.dp
                         ) {
-                            ChatMicrophoneGlyph(tint = InboxAccentStrong)
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        ChatChromeActionButton(
-                            onClick = { openVideoNoteRecorder() },
-                            enabled = !isSending && !isVoiceRecording,
-                            filled = false,
-                            size = 38.dp
-                        ) {
-                            ChatVideoNoteGlyph(tint = InboxAccentStrong)
-                        }
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    if (editingMessage == null && activeTopicId == null) {
-                        ChatChromeActionButton(
-                            onClick = { openScheduledMessages() },
-                            enabled = !isSending,
-                            filled = false,
-                            size = 34.dp
-                        ) {
-                            ChatScheduleGlyph()
-                        }
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    ChatChromeActionButton(
-                        onClick = {
-                            if (activeTopicId == null && draft.isBlank() && scheduledMessages.isNotEmpty()) {
-                                openScheduledMessages()
+                            if (videoNoteMode) {
+                                ChatVideoNoteGlyph(tint = InboxAccentStrong)
                             } else {
-                                sendMessage()
+                                ChatMicrophoneGlyph(tint = InboxAccentStrong)
                             }
-                        },
-                        enabled = !isSending && (
-                            draft.isNotBlank() ||
-                                (activeTopicId == null && scheduledMessages.isNotEmpty())
-                            ) &&
-                            (editingMessage == null || draft.trim() != editingMessage?.body?.trim()),
-                        filled = true
-                    ) {
-                        ChatSendGlyph()
+                        }
+                    }
+
+                    if (draft.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Box {
+                            ChatChromeActionButton(
+                                onClick = {
+                                    showSendOptions = false
+                                    sendMessage()
+                                },
+                                onLongClick = {
+                                    if (editingMessage == null && editingScheduledMessage == null && !isSending) {
+                                        showSendOptions = true
+                                    }
+                                },
+                                enabled = !isSending &&
+                                    (editingMessage == null || draft.trim() != editingMessage?.body?.trim()),
+                                filled = true,
+                                size = 40.dp
+                            ) {
+                                ChatSendGlyph()
+                            }
+                            DropdownMenu(
+                                expanded = showSendOptions,
+                                onDismissRequest = { showSendOptions = false },
+                                containerColor = PanelLight
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Отправить позже", color = MainText) },
+                                    leadingIcon = { ChatScheduleGlyph() },
+                                    enabled = editingMessage == null && editingScheduledMessage == null,
+                                    onClick = {
+                                        showSendOptions = false
+                                        scheduleCurrentDraft()
+                                    }
+                                )
+                                if (activeTopicId == null && scheduledMessages.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Отложенные сообщения (${scheduledMessages.size})",
+                                                color = MainText
+                                            )
+                                        },
+                                        leadingIcon = { ChatScheduleGlyph() },
+                                        onClick = {
+                                            showSendOptions = false
+                                            openScheduledMessages()
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -6102,7 +6143,8 @@ private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (
 @Composable
 private fun ChatVideoNoteRecorderDialog(
     onDismiss: () -> Unit,
-    onSend: (File, Long) -> Unit
+    onSend: (File, Long) -> Unit,
+    autoStartRecording: Boolean = false
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findComponentActivity() }
@@ -6128,6 +6170,7 @@ private fun ChatVideoNoteRecorderDialog(
     var cameraReady by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var keepRecordedFile by remember { mutableStateOf(false) }
+    var autoStartConsumed by remember { mutableStateOf(false) }
     val recorderDisposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     val latestProvider = rememberUpdatedState(cameraProvider)
@@ -6269,6 +6312,13 @@ private fun ChatVideoNoteRecorderDialog(
             isRecording = false
             isFinalizing = false
             errorMessage = error.message ?: "Не удалось начать запись. Проверьте доступ к камере и микрофону."
+        }
+    }
+
+    LaunchedEffect(autoStartRecording, cameraReady, recordedFile == null) {
+        if (autoStartRecording && cameraReady && recordedFile == null && !autoStartConsumed) {
+            autoStartConsumed = true
+            startRecording()
         }
     }
 
@@ -11454,6 +11504,7 @@ private fun UserProfileScreen(
 @Composable
 private fun ChatChromeActionButton(
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     filled: Boolean = false,
@@ -11482,7 +11533,11 @@ private fun ChatChromeActionButton(
                     else -> Modifier.background(ThemeSurface.copy(alpha = if (isDarkAppearance) 0.46f else 0.30f))
                 }
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.alpha(if (enabled) 1f else 0.42f)) { content() }
