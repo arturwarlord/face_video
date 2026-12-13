@@ -398,8 +398,6 @@ class AppNotificationManager(context: Context) {
             senderAvatarUrl = senderAvatarUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
         )
         val history = appendMessageToHistory(chatId, message)
-        val conversationKey = conversationNotificationKey(chatId)
-
         // On upgrade, clear already-visible per-message cards created by old versions.
         clearLegacyMessageNotificationsOnce()
         history.forEach { oldMessage ->
@@ -409,14 +407,11 @@ class AppNotificationManager(context: Context) {
         // Post immediately; download/decoding happens off the UI and FCM callback threads.
         postConversationNotification(chatId, history, emptyMap(), onlyAlertOnce = false)
         if (history.any { !it.senderAvatarUrl.isNullOrBlank() }) {
-            refreshConversationNotificationAvatars(chatId, conversationKey)
+            refreshConversationNotificationAvatars(chatId)
         }
     }
 
-    private fun refreshConversationNotificationAvatars(
-        chatId: String,
-        conversationKey: String
-    ) {
+    private fun refreshConversationNotificationAvatars(chatId: String) {
         avatarRefreshScope.launch {
             val avatars = LinkedHashMap<String, Bitmap>()
             val initialHistory = loadMessageHistory(chatId)
