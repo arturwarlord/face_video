@@ -5548,6 +5548,7 @@ private fun LiveChatScreen(
                                 imeAction = ImeAction.Send
                             ),
                             keyboardActions = KeyboardActions(onSend = { sendMessage() }),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(InboxAccentStrong),
                             textStyle = TextStyle(
                                 color = InboxPrimary,
                                 fontSize = 13.sp,
@@ -5785,6 +5786,9 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, compact:
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                if (compact) InboxAccentStrong else AccentSlate
+            ),
             textStyle = TextStyle(color = if (compact) InboxPrimary else MainText, fontSize = if (compact) 13.sp else 14.sp),
             modifier = Modifier.fillMaxWidth().padding(
                 horizontal = if (compact) 13.dp else 15.dp,
@@ -6060,6 +6064,7 @@ private fun ChatScreen(
                     onValueChange = { draft = it },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(AccentSlate),
                     keyboardActions = KeyboardActions(onSend = {
                         if (draft.isNotBlank()) {
                             messages.add(ChatMessage(UUID.randomUUID().toString(), draft.trim(), "сейчас", true))
