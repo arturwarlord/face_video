@@ -10247,10 +10247,14 @@ private fun ProfileScreen(
             isLoading = false
             statsResult.onSuccess { stats ->
                 friendCount = stats.friendCount
-                storyCount = stats.storyCount
                 groupCount = stats.groupCount
+                val allOwnStories = runCatching {
+                    currentRepository.countMyStories(currentUserId)
+                }.getOrNull()
+                storyCount = allOwnStories ?: stats.storyCount
+                val displayStats = stats.copy(storyCount = storyCount ?: stats.storyCount)
                 withContext(Dispatchers.IO) {
-                    cache.saveProfileStats(currentUserId, currentUserId, stats)
+                    cache.saveProfileStats(currentUserId, currentUserId, displayStats)
                 }
             }.onFailure {
                 android.util.Log.w("ArturChatProfile", "Could not refresh profile counters", it)
