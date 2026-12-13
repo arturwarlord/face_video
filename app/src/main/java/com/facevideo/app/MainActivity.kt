@@ -706,6 +706,7 @@ private fun Modifier.arturChatGradientBackground(): Modifier =
 class MainActivity : ComponentActivity() {
     private val pendingCallNotificationAction = MutableStateFlow<CallNotificationAction?>(null)
     private val pendingMessageNotificationAction = MutableStateFlow<MessageNotificationAction?>(null)
+    private val pendingProfileDeepLinkUserId = MutableStateFlow<String?>(null)
     private val pictureInPictureModeFlow = MutableStateFlow(false)
     @Volatile private var videoCallPictureInPictureEligible = false
 
@@ -792,6 +793,7 @@ class MainActivity : ComponentActivity() {
         }
 
         captureNotificationIntent(intent)
+        captureProfileShareIntent(intent)
         setContent {
             val darkTheme = isDarkAppearance
             SideEffect {
@@ -868,6 +870,12 @@ class MainActivity : ComponentActivity() {
                                             if (pendingMessageNotificationAction.value?.nonce == nonce) {
                                                 pendingMessageNotificationAction.value = null
                                             }
+                                        },
+                                        profileDeepLinkUserIdFlow = pendingProfileDeepLinkUserId,
+                                        onProfileDeepLinkHandled = { targetUserId ->
+                                            if (pendingProfileDeepLinkUserId.value == targetUserId) {
+                                                pendingProfileDeepLinkUserId.value = null
+                                            }
                                         }
                                     )
                                 }
@@ -883,6 +891,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureNotificationIntent(intent)
+        captureProfileShareIntent(intent)
+    }
+
+    private fun captureProfileShareIntent(intent: Intent?) {
+        val profileUserId = parseAChatProfileUserId(intent?.data?.toString())
+        if (profileUserId != null) {
+            pendingProfileDeepLinkUserId.value = profileUserId
+        }
     }
 
     private fun captureNotificationIntent(intent: Intent?) {
@@ -934,11 +950,14 @@ private fun FaceVideoApp(
     onCallNotificationActionHandled: (Long) -> Unit,
     messageNotificationActionFlow: StateFlow<MessageNotificationAction?>,
     onMessageNotificationActionHandled: (Long) -> Unit,
+    profileDeepLinkUserIdFlow: StateFlow<String?>,
+    onProfileDeepLinkHandled: (String) -> Unit,
     pictureInPictureModeFlow: StateFlow<Boolean>,
     onPictureInPictureEligibilityChanged: (Boolean) -> Unit
 ) {
     val callNotificationAction by callNotificationActionFlow.collectAsState()
     val messageNotificationAction by messageNotificationActionFlow.collectAsState()
+    val profileDeepLinkUserId by profileDeepLinkUserIdFlow.collectAsState()
     val isPictureInPictureMode by pictureInPictureModeFlow.collectAsState(initial = false)
 
     val context = LocalContext.current
@@ -992,6 +1011,25 @@ private fun FaceVideoApp(
         openedChat = chat
         openedDemoChatId = chat?.id
         if (chat != null) setOpenedLiveChat(null)
+    }
+
+    fun openProfileById(targetUserId: String) {
+        openedStoriesUserId = null
+        setOpenedLiveChat(null)
+        setOpenedDemoChat(null)
+        if (targetUserId == userId) {
+            openedProfileUserId = null
+            selectedTab = MainTab.PROFILE
+        } else {
+            openedProfileUserId = targetUserId
+        }
+    }
+
+    LaunchedEffect(profileDeepLinkUserId, userId) {
+        val targetUserId = profileDeepLinkUserId ?: return@LaunchedEffect
+        if (userId == null) return@LaunchedEffect
+        openProfileById(targetUserId)
+        onProfileDeepLinkHandled(targetUserId)
     }
 
     var lastSavedNavigationState by remember(userId, initialNavigationState) {
@@ -1977,6 +2015,7 @@ private fun FaceVideoApp(
                             onOpenFriends = { selectedTab = MainTab.CONTACTS },
                             onOpenGroups = { selectedTab = MainTab.GROUPS },
                             onOpenStories = { if (userId != null) openedStoriesUserId = userId },
+                            onOpenScannedProfile = ::openProfileById,
                             onSignOut = {
                                 val currentUserId = userId
                                 scope.launch {
