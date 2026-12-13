@@ -7521,7 +7521,7 @@ private fun MessageBubble(
                                 if (isVoiceAttachment) {
                                     if (showTime) 2.dp else 4.dp
                                 } else if (showTime) 5.dp else 8.dp
-                            ) + if (reactions.isNotEmpty()) 27.dp else 0.dp
+                            ) + if (reactions.isNotEmpty()) 20.dp else 0.dp
                         )
                     }
                 ) {
@@ -7644,7 +7644,7 @@ private fun MessageBubble(
                     }
                     if (showTime && !isImageAttachment && !isVideoNoteAttachment) {
                         Row(
-                            modifier = Modifier.align(Alignment.End).padding(top = if (isVoiceAttachment) 0.dp else 2.dp),
+                            modifier = Modifier.align(Alignment.End).padding(top = if (isVoiceAttachment) 0.dp else 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
@@ -7702,7 +7702,7 @@ private fun MessageBubble(
                         Row(
                             modifier = Modifier
                                 .align(if (message.isMine) Alignment.BottomEnd else Alignment.BottomStart)
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                                 .widthIn(max = 300.dp)
                                 .horizontalScroll(rememberScrollState())
                                 .zIndex(1f),
@@ -7745,13 +7745,13 @@ private fun MessageBubble(
                                     shadowElevation = if (reaction.selectedByMe) 2.dp else 1.dp
                                 ) {
                                     Box(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             reaction.reaction,
-                                            fontSize = 14.sp,
-                                            lineHeight = 16.sp
+                                            fontSize = 13.sp,
+                                            lineHeight = 14.sp
                                         )
                                     }
                                 }
