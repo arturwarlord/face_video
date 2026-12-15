@@ -1271,7 +1271,7 @@ private fun FaceVideoApp(
             !(activeCall != null && showActiveCallScreen)
     }
     SideEffect {
-        appNotifications.setActiveConversation(visibleOpenedLiveChatId)
+        AppNotificationManager.setActiveConversation(visibleOpenedLiveChatId)
     }
     val currentOpenedLiveChatId by rememberUpdatedState(visibleOpenedLiveChatId)
     val currentMutedChatIds by rememberUpdatedState(mutedChatIds)
