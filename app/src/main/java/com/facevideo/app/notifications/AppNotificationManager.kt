@@ -258,6 +258,26 @@ class AppNotificationManager(context: Context) {
         manager.cancel(notificationId.hashCode())
     }
 
+    /**
+     * Removes the conversation notification once its messages have been marked read.
+     * Also clears stored MessagingStyle history and legacy per-message cards.
+     */
+    fun clearConversationNotification(chatId: String) {
+        if (chatId.isBlank()) return
+
+        val history = synchronized(MESSAGE_HISTORY_LOCK) {
+            val preferences = messageHistoryPreferences()
+            val stored = loadMessageHistory(chatId)
+            preferences.edit().remove("history:$chatId").apply()
+            stored
+        }
+
+        manager.cancel(conversationNotificationKey(chatId).hashCode())
+        history.forEach { item ->
+            manager.cancel(item.eventId.hashCode())
+        }
+    }
+
     /** Play the device ringtone and vibration while an incoming call is waiting. */
     @Synchronized
     fun startIncomingCallAlert() {
@@ -386,6 +406,10 @@ class AppNotificationManager(context: Context) {
         createdAt: String?
     ) {
         if (chatId.isBlank()) return
+        if (isConversationVisible(chatId)) {
+            android.util.Log.d(TAG, "Suppressing notification for the conversation currently on screen.")
+            return
+        }
 
         incrementUnreadMessageCount(eventId)
 
@@ -405,7 +429,7 @@ class AppNotificationManager(context: Context) {
         }
 
         // Post immediately; download/decoding happens off the UI and FCM callback threads.
-        postConversationNotification(chatId, history, emptyMap(), onlyAlertOnce = false)
+        postConversationNotification(chatId, emptyMap(), onlyAlertOnce = false)
         if (history.any { !it.senderAvatarUrl.isNullOrBlank() }) {
             refreshConversationNotificationAvatars(chatId)
         }
@@ -431,7 +455,6 @@ class AppNotificationManager(context: Context) {
             if (avatars.isNotEmpty() && latestHistory.isNotEmpty()) {
                 postConversationNotification(
                     chatId = chatId,
-                    history = latestHistory,
                     avatarsBySenderId = avatars,
                     onlyAlertOnce = true
                 )
@@ -519,11 +542,12 @@ class AppNotificationManager(context: Context) {
 
     private fun postConversationNotification(
         chatId: String,
-        history: List<StoredNotificationMessage>,
         avatarsBySenderId: Map<String, Bitmap>,
         onlyAlertOnce: Boolean
     ) {
-        val latestMessage = history.lastOrNull() ?: return
+        if (isConversationVisible(chatId)) return
+        val currentHistory = loadMessageHistory(chatId)
+        val latestMessage = currentHistory.lastOrNull() ?: return
         val conversationKey = conversationNotificationKey(chatId)
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -540,7 +564,7 @@ class AppNotificationManager(context: Context) {
         )
 
         val messagingStyle = Notification.MessagingStyle("Вы")
-        history.forEach { item ->
+        currentHistory.forEach { item ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val personBuilder = Person.Builder()
                     .setName(item.senderName)
@@ -579,7 +603,7 @@ class AppNotificationManager(context: Context) {
             .setAutoCancel(true)
             .setOnlyAlertOnce(onlyAlertOnce)
             .setGroup(MESSAGE_NOTIFICATION_GROUP)
-            .setNumber(history.size)
+            .setNumber(currentHistory.size)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
@@ -824,7 +848,26 @@ class AppNotificationManager(context: Context) {
         }
     }
 
-    private companion object {
+    companion object {
+        @Volatile private var applicationVisible: Boolean = false
+        @Volatile private var activeConversationId: String? = null
+
+        /**
+         * Updated by MainActivity lifecycle and the currently visible chat.
+         * Kept in process memory so a restarted FCM process never trusts stale
+         * persisted foreground state.
+         */
+        fun setApplicationVisible(visible: Boolean) {
+            applicationVisible = visible
+        }
+
+        fun setActiveConversation(chatId: String?) {
+            activeConversationId = chatId?.takeIf { it.isNotBlank() }
+        }
+
+        fun isConversationVisible(chatId: String): Boolean =
+            applicationVisible && chatId.isNotBlank() && activeConversationId == chatId
+
         const val MESSAGE_CHANNEL_ID = "arturchat_messages"
         const val CALL_CHANNEL_ID = "arturchat_calls"
         const val RELEASE_CHANNEL_ID = "arturchat_releases_v1"

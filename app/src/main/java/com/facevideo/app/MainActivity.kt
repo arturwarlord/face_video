@@ -898,6 +898,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppNotificationManager.setApplicationVisible(true)
+    }
+
+    override fun onStop() {
+        AppNotificationManager.setApplicationVisible(false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -1252,7 +1262,18 @@ private fun FaceVideoApp(
         }
     }
 
-    val currentOpenedLiveChatId by rememberUpdatedState(openedLiveChatId)
+    val visibleOpenedLiveChatId = openedLiveChat?.id.takeIf {
+        userId != null &&
+            openedProfileUserId == null &&
+            openedStoriesUserId == null &&
+            !openedStoryArchive &&
+            !openedArchiveStoryViewer &&
+            !(activeCall != null && showActiveCallScreen)
+    }
+    SideEffect {
+        appNotifications.setActiveConversation(visibleOpenedLiveChatId)
+    }
+    val currentOpenedLiveChatId by rememberUpdatedState(visibleOpenedLiveChatId)
     val currentMutedChatIds by rememberUpdatedState(mutedChatIds)
 
     LaunchedEffect(liveRepository, userId) {
@@ -1982,7 +2003,10 @@ private fun FaceVideoApp(
                 onlineUserIds = onlineUserIds,
                 presenceAvailable = presenceAvailable,
                 onBack = { setOpenedLiveChat(null) },
-                onMarkedRead = { unreadRefreshKey += 1 },
+                onMarkedRead = {
+                    appNotifications.clearConversationNotification(currentChat.id)
+                    unreadRefreshKey += 1
+                },
                 onOpenProfile = { profileUserId -> openedProfileUserId = profileUserId },
                 onCall = { isVideo ->
                     requestCallPermission(
