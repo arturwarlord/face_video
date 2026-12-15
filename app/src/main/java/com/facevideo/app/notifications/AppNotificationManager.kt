@@ -561,7 +561,8 @@ class AppNotificationManager(context: Context) {
         avatarsBySenderId: Map<String, Bitmap>,
         onlyAlertOnce: Boolean
     ) {
-        if (isConversationVisible(chatId)) return
+        synchronized(MESSAGE_HISTORY_LOCK) {
+            if (isConversationVisible(chatId)) return
         val currentHistory = loadMessageHistory(chatId)
         val latestMessage = currentHistory.lastOrNull() ?: return
         val conversationKey = conversationNotificationKey(chatId)
@@ -629,6 +630,7 @@ class AppNotificationManager(context: Context) {
             notificationBuilder.setLargeIcon(bitmap)
         }
         manager.notify(conversationKey.hashCode(), notificationBuilder.build())
+        }
     }
 
     /** Updates the conversation card while keeping inline reply available after a send error. */
