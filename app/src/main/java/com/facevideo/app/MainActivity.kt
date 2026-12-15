@@ -5801,7 +5801,8 @@ private fun LiveChatScreen(
                         Spacer(Modifier.width(8.dp))
                     }
                     Surface(
-                        modifier = Modifier.weight(1f),
+                        // Keep the composer pill the same size before and after text entry.
+                        modifier = Modifier.weight(1f).height(48.dp),
                         color = ThemeSurfaceRaised,
                         shape = RoundedCornerShape(23.dp),
                         border = BorderStroke(1.dp, ThemeBorder)
@@ -5830,15 +5831,21 @@ private fun LiveChatScreen(
                                 fontWeight = FontWeight.Medium
                             ),
                             modifier = Modifier.fillMaxWidth()
+                                .height(48.dp)
                                 .focusRequester(composerFocusRequester)
-                                .padding(horizontal = 15.dp, vertical = 14.dp),
+                                .padding(horizontal = 15.dp),
                             decorationBox = { inner ->
-                                Box(contentAlignment = Alignment.CenterStart) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
                                     if (draft.isEmpty()) {
                                         Text(
                                             if (editingMessage != null) "Изменить сообщение…" else "Сообщение…",
                                             color = InboxMuted,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     inner()
