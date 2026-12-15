@@ -162,6 +162,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -7739,6 +7741,50 @@ private fun MessageBubble(
         bottomEnd = if (message.isMine) 5.dp else 18.dp
     )
 
+    // Keep the timestamp and delivery state on the final text line instead of
+    // adding a full extra row beneath short messages.
+    val showInlineTime = showTime &&
+        attachmentPath == null &&
+        !isImageAttachment &&
+        !isVideoNoteAttachment &&
+        !isVoiceAttachment
+    val inlineMessageAnnotatedText = remember(
+        messageText,
+        messageLinkColor,
+        message.time,
+        message.isEdited,
+        deliveryTicks,
+        showInlineTime
+    ) {
+        buildAnnotatedString {
+            append(buildChatMessageAnnotatedString(messageText, messageLinkColor))
+            if (showInlineTime) {
+                append("  ")
+                if (message.isEdited) {
+                    pushStyle(SpanStyle(color = Muted, fontSize = 8.sp))
+                    append("изменено")
+                    pop()
+                    append(" ")
+                }
+                pushStyle(SpanStyle(color = Muted, fontSize = 9.sp))
+                append(message.time)
+                pop()
+                deliveryTicks?.let { (count, tickColor) ->
+                    append(" ")
+                    pushStyle(
+                        SpanStyle(
+                            color = tickColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    append(if (count == 1) "✓" else "✓✓")
+                    pop()
+                }
+            }
+        }
+    }
+
     Row(
         Modifier.fillMaxWidth().padding(
             top = when {
@@ -8018,14 +8064,22 @@ private fun MessageBubble(
                             )
                         }
                     } else if ((!isVoiceMessage && !isVideoNoteAttachment) || attachmentPath == null) {
-                        LinkifiedChatMessageText(
-                            text = messageText,
-                            color = MainText,
-                            fontSize = 14.sp,
-                            linkColor = messageLinkColor
-                        )
+                        if (showInlineTime) {
+                            Text(
+                                text = inlineMessageAnnotatedText,
+                                color = MainText,
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            LinkifiedChatMessageText(
+                                text = messageText,
+                                color = MainText,
+                                fontSize = 14.sp,
+                                linkColor = messageLinkColor
+                            )
+                        }
                     }
-                    if (showTime && !isImageAttachment && !isVideoNoteAttachment) {
+                    if (showTime && !isImageAttachment && !isVideoNoteAttachment && !showInlineTime) {
                         Row(
                             modifier = Modifier.align(Alignment.End).padding(top = if (isVoiceAttachment) 0.dp else 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
