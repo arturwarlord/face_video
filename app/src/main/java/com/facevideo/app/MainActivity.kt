@@ -2003,8 +2003,8 @@ private fun FaceVideoApp(
                 onlineUserIds = onlineUserIds,
                 presenceAvailable = presenceAvailable,
                 onBack = { setOpenedLiveChat(null) },
-                onMarkedRead = {
-                    appNotifications.clearConversationNotification(currentChat.id)
+                onMarkedRead = { readMessageIds ->
+                    appNotifications.clearConversationNotification(currentChat.id, readMessageIds)
                     unreadRefreshKey += 1
                 },
                 onOpenProfile = { profileUserId -> openedProfileUserId = profileUserId },
@@ -4050,7 +4050,7 @@ private fun LiveChatScreen(
     onlineUserIds: Set<String>,
     presenceAvailable: Boolean,
     onBack: () -> Unit,
-    onMarkedRead: () -> Unit,
+    onMarkedRead: (List<String>) -> Unit,
     onOpenProfile: (String) -> Unit,
     onCall: (Boolean) -> Unit,
     notificationsMuted: Boolean,
@@ -4504,7 +4504,12 @@ private fun LiveChatScreen(
 
     LaunchedEffect(chat.id, orderedMessages.lastOrNull()?.id) {
         runCatching { repository.markChatRead(chat.id) }
-            .onSuccess { onMarkedRead() }
+            .onSuccess {
+                val readIncomingMessageIds = allChatMessages
+                    .filter { it.senderId != userId }
+                    .map { it.id }
+                onMarkedRead(readIncomingMessageIds)
+            }
             .onFailure {
                 android.util.Log.w("ArturChatUnread", "Could not mark chat as read", it)
             }

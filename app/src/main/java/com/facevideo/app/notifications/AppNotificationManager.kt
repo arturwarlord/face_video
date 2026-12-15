@@ -262,13 +262,28 @@ class AppNotificationManager(context: Context) {
      * Removes the conversation notification once its messages have been marked read.
      * Also clears stored MessagingStyle history and legacy per-message cards.
      */
-    fun clearConversationNotification(chatId: String) {
+    fun clearConversationNotification(
+        chatId: String,
+        readMessageIds: Collection<String> = emptyList()
+    ) {
         if (chatId.isBlank()) return
 
         val history = synchronized(MESSAGE_HISTORY_LOCK) {
             val preferences = messageHistoryPreferences()
             val stored = loadMessageHistory(chatId)
-            preferences.edit().remove("history:$chatId").apply()
+            val readIds = LinkedHashSet(
+                preferences.getStringSet(KEY_READ_NOTIFICATION_IDS, emptySet()).orEmpty()
+            )
+            readIds.addAll(stored.map { it.eventId }.filter { it.isNotBlank() })
+            readIds.addAll(readMessageIds.filter { it.isNotBlank() })
+            while (readIds.size > MAX_READ_NOTIFICATION_IDS) {
+                val oldestId = readIds.firstOrNull() ?: break
+                readIds.remove(oldestId)
+            }
+            preferences.edit()
+                .putStringSet(KEY_READ_NOTIFICATION_IDS, readIds)
+                .remove("history:$chatId")
+                .apply()
             stored
         }
 
@@ -406,6 +421,7 @@ class AppNotificationManager(context: Context) {
         createdAt: String?
     ) {
         if (chatId.isBlank()) return
+        if (wasNotificationAlreadyRead(eventId)) return
         if (isConversationVisible(chatId)) {
             android.util.Log.d(TAG, "Suppressing notification for the conversation currently on screen.")
             return
@@ -737,6 +753,16 @@ class AppNotificationManager(context: Context) {
         Context.MODE_PRIVATE
     )
 
+    private fun wasNotificationAlreadyRead(eventId: String): Boolean {
+        if (eventId.isBlank()) return false
+        return synchronized(MESSAGE_HISTORY_LOCK) {
+            messageHistoryPreferences()
+                .getStringSet(KEY_READ_NOTIFICATION_IDS, emptySet())
+                .orEmpty()
+                .contains(eventId)
+        }
+    }
+
     private fun conversationNotificationKey(chatId: String) = "conversation:$chatId"
 
     private fun parseNotificationTimestamp(value: String?): Long? =
@@ -877,6 +903,8 @@ class AppNotificationManager(context: Context) {
         const val AVATAR_BITMAP_SIZE = 112
         const val AVATAR_CACHE_FRESHNESS_MS = 12L * 60L * 60L * 1000L
         const val KEY_LEGACY_MESSAGE_NOTIFICATIONS_CLEARED = "legacy_message_notifications_cleared"
+        const val KEY_READ_NOTIFICATION_IDS = "read_notification_ids"
+        const val MAX_READ_NOTIFICATION_IDS = 512
         val MESSAGE_HISTORY_LOCK = Any()
         const val UNREAD_BADGE_NOTIFICATION_ID = 0x0A7C0
         const val BADGE_PREFERENCES = "arturchat_notification_badge"
